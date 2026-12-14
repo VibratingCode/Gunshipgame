@@ -20,6 +20,18 @@ void vertex() {
 	float len = INSTANCE_CUSTOM.z;
 	float seed = INSTANCE_CUSTOM.w;
 	float s = max(length(MODEL_MATRIX[0].xyz), 0.001);
+	// the whole part of the seed tags the strain (horde.gd): 2 = volatile, 4 = husk
+	float tag = floor(seed + 0.0001);
+	float vol = step(1.5, tag) * step(tag, 2.5);
+	float husk = step(3.5, tag) * step(tag, 4.5);
+	// two bosses with a shape of their own: 6 = the Charger, 8 = the Hive Carrier
+	float charger = step(5.5, tag) * step(tag, 6.5);
+	float carrier = step(7.5, tag) * step(tag, 8.5);
+	// the four that hold out at range: 10 Hurler, 12 Bulwark, 14 Screamer, 16 Ashmaw
+	float hurler = step(9.5, tag) * step(tag, 10.5);
+	float bulwark = step(11.5, tag) * step(tag, 12.5);
+	float screamer = step(13.5, tag) * step(tag, 14.5);
+	float ashmaw = step(15.5, tag);
 
 	float travel = max(sim_time - t0, 0.0) * spd;
 	float d = min(travel, len);
@@ -28,24 +40,154 @@ void vertex() {
 	float arrived = step(len, travel);
 	float runner = step(2.0, spd);
 	float part = UV.x;
+	// what this vertex is made of: 0 clothing, 1 bare skin, 2 hair, 3 shoes
+	float mat = UV.y;
+	float skinp = step(0.5, mat) * step(mat, 1.5);
+	float hairp = step(1.5, mat) * step(mat, 2.5);
+	float shoep = step(2.5, mat);
 
 	vec3 p = VERTEX;
+	// no two are built alike: gaunt or heavy, narrow or broad in the shoulder, long or short in the leg
+	float girth = mix(0.82, 1.28, fract(seed * 11.3) * fract(seed * 11.3));
+	float broad = mix(0.92, 1.12, fract(seed * 29.7));
+	if (part > 1.5 && part < 2.5) {
+		float belly = 1.0 - abs(p.y - 1.1) / 0.35;
+		p.x *= mix(1.0, girth, 0.6) * mix(1.0, broad, smoothstep(1.15, 1.4, p.y));
+		p.z *= mix(1.0, girth, 0.6) + max(belly, 0.0) * max(girth - 1.0, 0.0) * 1.6 * step(p.z, 0.0);
+	} else if (part < 1.5) {
+		float lx = part < 0.5 ? 0.12 : -0.12;
+		p.x = lx + (p.x - lx) * mix(1.0, girth, 0.5);
+	} else if (part > 3.5) {
+		p.x *= broad;
+	}
 	// gait phase advances with distance covered, so feet never skate:
 	// shuffling ~0.5 m steps (1 m cycle), jogging ~1 m steps (2 m cycle); big bodies take
 	// proportionally longer strides
 	float phase = d * mix(6.2, 3.2, runner) / s + seed * 40.0;
 	float boss = step(3.0, s);
+	float moving = (1.0 - arrived) * step(0.01, spd);
+	// about one in three drags a bad leg: a short step on that side and a lurch over it
+	float limp = step(0.68, fract(seed * 23.1)) * (1.0 - runner);
+	float sp = sin(phase);
 	if (part < 1.5) {
 		float side = part < 0.5 ? 1.0 : -1.0;
 		float k = clamp(1.0 - p.y / 0.9, 0.0, 1.0);
-		p.z += sin(phase) * side * mix(0.28, 0.45, runner) * k * (1.0 - arrived);
+		float stride = mix(0.28, 0.5, runner) * (1.0 - 0.6 * limp * step(0.0, side));
+		p.z += sp * side * stride * k * moving;
+		// the swinging foot comes off the ground; a runner's comes right up behind it
+		p.y += max(sp * side, 0.0) * mix(0.07, 0.2, runner) * k * moving * (1.0 - 0.7 * limp * step(0.0, side));
+		// the knee: the shin folds back under the thigh as the leg comes through
+		float shin = clamp(1.0 - p.y / 0.5, 0.0, 1.0);
+		p.z += shin * max(cos(phase) * side, 0.0) * mix(0.16, 0.34, runner) * moving;
+	} else {
+		// the body rides up and down over each step, and the shoulders twist against the hips
+		p.y += abs(sp) * mix(0.03, 0.08, runner) * moving;
+		float tw = sp * mix(0.12, 0.22, runner) * moving;
+		p = vec3(p.x + p.z * tw, p.y, p.z - p.x * tw);
 	}
 	// at the wall they claw and pound
 	float att = arrived * sin(sim_time * (6.0 + fract(seed * 5.1) * 4.0) + seed * 30.0);
 	if (part > 3.5) {
-		p.y += (sin(phase * 0.5) * 0.06 + att * 0.25) * clamp(-p.z * 2.0, 0.0, 1.0);
+		float arm = sign(p.x);
+		float reach = clamp(-p.z * 2.0, 0.0, 1.0);
+		// arms saw against the legs; a runner pumps them, and some shamblers let one hang dead
+		float hang = step(0.6, fract(seed * 3.3)) * step(0.0, arm) * (1.0 - runner);
+		p.y += (sp * arm * mix(0.1, 0.24, runner) * moving + att * 0.25 * arm) * reach;
+		p.y -= hang * reach * 0.42;
+		p.z += hang * reach * 0.2;
 	}
-	p.x += sin(phase * 0.5 + seed * 9.0) * 0.05 * p.y;
+	if (part > 2.5 && part < 3.5) {
+		// the head lolls
+		p.x += sin(phase * 0.5 + seed * 50.0) * 0.045;
+		p.z -= 0.03 + 0.03 * sin(phase + seed * 13.0);
+	}
+	p.x += (sin(phase * 0.5 + seed * 9.0) * 0.05 + limp * sp * 0.09) * p.y;
+	// a volatile's torso is swollen tight with gas, and it shudders
+	if (vol > 0.5 && part > 1.5 && part < 2.5) {
+		float sw = 1.5 + 0.12 * sin(sim_time * 5.0 + seed * 30.0);
+		p.x *= sw;
+		p.z *= sw * 1.25;
+	}
+	// the Charger: a wedge of shoulder and arm, head down, bent almost double at a sprint
+	if (charger > 0.5) {
+		if (part > 1.5 && part < 2.5) {
+			p.x *= 1.0 + 0.7 * smoothstep(0.9, 1.45, p.y);
+			p.z *= 1.35;
+		} else if (part > 3.5) {
+			p.x *= 1.45;
+			p.y = (p.y - 1.36) * 2.2 + 1.3;
+		}
+		if (p.y > 0.86) {
+			p.z -= (p.y - 0.86) * 0.55;
+			p.y -= (p.y - 0.86) * 0.18;
+		}
+	}
+	// the Hive Carrier: the nest rides on its back, a swollen hump that heaves as the things inside it move
+	if (carrier > 0.5 && part > 1.5 && part < 2.5) {
+		float back = step(0.0, p.z);
+		float heave = 1.0 + 0.1 * sin(sim_time * 2.3 + p.y * 5.0) + 0.06 * sin(sim_time * 3.7 + p.x * 9.0);
+		p.z += back * 0.55 * heave;
+		p.x *= 1.0 + back * 0.45 * heave;
+		p.y += back * 0.22 * heave * step(1.2, p.y);
+	}
+	// the Hurler: a throat sack hung off the front of it that swells before each throw, head tipped back
+	if (hurler > 0.5) {
+		if (part > 1.5 && part < 2.5) {
+			float front = step(p.z, 0.0) * smoothstep(0.8, 1.2, p.y);
+			float sw = 1.0 + 0.14 * sin(sim_time * 1.7 + seed * 20.0);
+			p.z -= front * 0.5 * sw;
+			p.x *= 1.0 + front * 0.4 * sw;
+		} else if (part > 2.5 && part < 3.5) {
+			p.y += 0.08;
+			p.z += 0.14;
+		}
+	}
+	// the Bulwark: twice as wide as it has any right to be, the head sunk between the shoulders
+	if (bulwark > 0.5) {
+		if (part > 2.5 && part < 3.5) {
+			p.x *= 0.85;
+			p.y -= 0.12;
+		} else if (part > 1.5) {
+			p.x *= 1.7;
+			p.z *= 1.55;
+		} else {
+			p.x *= 1.5;
+			p.z *= 1.3;
+		}
+	}
+	// the Screamer: drawn out thin and tall, with a head far too big for the neck under it
+	if (screamer > 0.5) {
+		p.x *= 0.72;
+		p.z *= 0.8;
+		if (p.y > 0.9) {
+			p.y = 0.9 + (p.y - 0.9) * 1.45;
+		}
+		if (part > 2.5 && part < 3.5) {
+			float hs = 1.9 + 0.25 * sin(sim_time * 9.0);
+			p.x *= hs;
+			p.z *= hs;
+			p.y = (p.y - 2.0) * 1.7 + 2.15;
+		}
+	}
+	// the Ashmaw: bent forward under a head that is mostly jaw
+	if (ashmaw > 0.5) {
+		if (part > 2.5 && part < 3.5) {
+			p.x *= 2.2;
+			p.z = p.z * 1.8 - 0.25;
+		} else if (part > 1.5 && part < 2.5) {
+			p.x *= 1.3;
+			p.z *= 1.4;
+		}
+		if (p.y > 0.86) {
+			p.z -= (p.y - 0.86) * 0.4;
+		}
+	}
+	// freshly risen (or thrown down by a shock wave and getting up again): they climb to their feet
+	float up = smoothstep(0.0, 1.1, sim_time - t0) * step(0.01, spd) + (1.0 - step(0.01, spd));
+	float boss0 = step(3.0, s);
+	up = mix(up, 1.0, boss0);
+	p.y *= mix(0.12, 1.0, up);
+	p.z -= (1.0 - up) * p.y * 1.5;
 	// dummies that never walk (the dev farm) sway on the spot
 	float idle = 1.0 - step(0.01, spd);
 	p.x += idle * sin(sim_time * 1.3 + seed * 20.0) * 0.05 * p.y;
@@ -73,19 +215,46 @@ void vertex() {
 		+ torso * (0.04 + brute * 0.12 + brute * 0.04 * sin(sim_time * 1.5 + seed * 20.0))
 		- legs * (0.08 + brute * 0.03)
 		- arms * (0.05 + brute * 0.04)
-		+ boss * (0.14 + 0.06 * sin(sim_time * 2.2 + seed * 20.0));
+		// bare skin shows its heat, hair and shoe leather hide it
+		+ skinp * (1.0 - headp) * 0.1 - hairp * 0.07 - shoep * 0.12
+		+ boss * (0.14 + 0.06 * sin(sim_time * 2.2 + seed * 20.0))
+		// volatiles: a belly full of burning gas, flaring brighter and brighter
+		+ vol * (0.1 + torso * (0.3 + 0.2 * sin(sim_time * 5.0 + seed * 30.0)));
+	// the hump of a Hive Carrier crawls with heat; a Charger burns hot from the sprint
+	vheat += carrier * torso * (0.08 + 0.1 * sin(sim_time * 3.1 + VERTEX.y * 6.0 + VERTEX.x * 4.0)) + charger * 0.07;
+	// husks: long dead and stone cold, a few degrees off the ground they walk on. The IR barely sees them.
+	float amb = ao_style > 3.5 && ao_style < 4.5 ? 0.12 : (ao_style > 0.5 && ao_style < 1.5 ? 0.21 : 0.29);
+	vheat = mix(vheat, amb + 0.045 + headp * 0.02 + 0.012 * sin(sim_time * 3.0 + seed * 40.0), husk);
+	// a Hurler's sack is the hottest thing on it; a Screamer's head flickers; an Ashmaw is colder than the street
+	vheat += hurler * torso * (0.2 + 0.15 * sin(sim_time * 1.7 + seed * 20.0)) + screamer * headp * (0.25 + 0.2 * sin(sim_time * 9.0)) + bulwark * 0.03;
+	vheat = mix(vheat, amb - 0.08, ashmaw * 0.92);
 
 	// daylight colour: grey-green infected skin, filthy torn clothes; bosses a bloated mottled grey-red
 	vec3 skin = mix(vec3(0.46, 0.5, 0.4), vec3(0.6, 0.58, 0.5), fract(seed * 4.7));
 	vec3 shirt = mix(vec3(0.3, 0.28, 0.25), mix(vec3(0.32, 0.36, 0.5), vec3(0.55, 0.22, 0.18), fract(seed * 9.1)), 0.6);
 	vec3 pants = mix(vec3(0.2, 0.24, 0.32), vec3(0.3, 0.27, 0.22), fract(seed * 6.3));
-	vcol = part < 1.5 ? pants : (part < 2.5 ? shirt : skin);
+	vec3 hair = mix(vec3(0.1, 0.08, 0.06), vec3(0.42, 0.36, 0.28), fract(seed * 31.3) * fract(seed * 31.3));
+	vcol = part < 1.5 ? pants : shirt;
+	vcol = mix(vcol, skin, skinp);
+	vcol = mix(vcol, hair, hairp);
+	vcol = mix(vcol, vec3(0.1, 0.09, 0.08), shoep);
+	// blood down the front of about half of them
+	float gore = step(0.5, fract(seed * 19.9)) * (1.0 - hairp) * (1.0 - shoep) * step(VERTEX.z + d / s, -0.02) * smoothstep(0.9, 1.3, VERTEX.y);
+	vcol = mix(vcol, vec3(0.3, 0.05, 0.04), gore * 0.55);
 	vcol *= 0.85 + 0.25 * fract(seed * 17.9);
 	vcol = mix(vcol, vec3(0.5, 0.36, 0.34), boss * 0.8);
+	// volatiles are a jaundiced yellow-green; husks are bone pale and easy to pick out on the TV
+	vcol = mix(vcol, vec3(0.78, 0.72, 0.18) * (0.8 + 0.3 * sin(sim_time * 5.0 + seed * 30.0) * torso), vol * 0.85);
+	vcol = mix(vcol, vec3(0.86, 0.9, 0.94), husk * 0.9);
+	vcol = mix(vcol, vec3(0.42, 0.55, 0.2), hurler * torso * 0.8);
+	vcol = mix(vcol, vec3(0.3, 0.32, 0.36), bulwark * 0.8);
+	vcol = mix(vcol, vec3(0.8, 0.76, 0.82), screamer * 0.7);
+	vcol = mix(vcol, vec3(0.06, 0.06, 0.07), ashmaw * 0.9);
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
-	ALBEDO = sensor_out_at(vheat, vcol, wn, length(VERTEX), wp);
+	// a little form on the thermal too: tops of heads and shoulders read a touch hotter than flanks
+	ALBEDO = sensor_out_at(vheat * (0.955 + 0.06 * wn.y), vcol, wn, length(VERTEX), wp);
 }

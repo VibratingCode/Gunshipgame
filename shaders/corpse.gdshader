@@ -25,7 +25,21 @@ void vertex() {
 	float tau = min(age, tl);
 	float flips = 1.0 + floor(fract(td * 7.13 + MODEL_MATRIX[3].x * 0.37) * 3.0);
 	float a = tl > 0.01 ? flips * 3.14159265 * (tau / tl) : 0.0;
-	vec3 p = VERTEX - vec3(0.0, 0.9, 0.0);
+	// Shot where it stood, a body doesn't just appear on the ground: it's on its feet for an
+	// instant, then goes over, faster as it falls, and bounces once. (The model matrix holds the
+	// lying pose, so stand it back up by undoing that quarter turn, and let it go.)
+	float lie = -sign(MODEL_MATRIX[2].y) * 1.5707963;
+	float fk = clamp(age / (0.42 + 0.2 * fract(td * 3.71)), 0.0, 1.0);
+	float fall = fk * fk;
+	fall -= 0.06 * sin(clamp((age - 0.45) / 0.3, 0.0, 1.0) * 3.14159265);
+	float stand = (1.0 - fall) * (1.0 - smoothstep(0.1, 0.5, tl));
+	float fa = -lie * stand;
+	float fc = cos(fa);
+	float fs = sin(fa);
+	vec3 vtx = vec3(VERTEX.x, VERTEX.y * fc - VERTEX.z * fs, VERTEX.y * fs + VERTEX.z * fc);
+	// knees buckle first
+	vtx.y *= 1.0 - 0.25 * stand * fk;
+	vec3 p = vtx - vec3(0.0, 0.9, 0.0);
 	float c = cos(a);
 	float sn = sin(a);
 	p = vec3(p.x, p.y * c - p.z * sn, p.y * sn + p.z * c) + vec3(0.0, 0.9, 0.0);
@@ -46,7 +60,9 @@ void vertex() {
 	// daylight: the same filthy clothes, darkened and bloodied; or burnt black
 	float sd = fract(td * 7.13 + MODEL_MATRIX[3].z * 0.11);
 	vec3 cloth = mix(vec3(0.22, 0.24, 0.3), vec3(0.4, 0.22, 0.18), sd);
-	vcol = mix(part > 2.5 ? vec3(0.45, 0.45, 0.38) : cloth, vec3(0.32, 0.06, 0.05), 0.35) * 0.8;
+	bool bare = UV.y > 0.5 && UV.y < 1.5;
+	vec3 base = bare ? vec3(0.45, 0.45, 0.38) : (UV.y > 2.5 ? vec3(0.1, 0.09, 0.08) : (UV.y > 1.5 ? vec3(0.16, 0.13, 0.1) : (part < 1.5 ? cloth * 0.75 : cloth)));
+	vcol = mix(base, vec3(0.32, 0.06, 0.05), 0.35) * 0.8;
 	vcol = mix(vcol, vec3(0.06, 0.05, 0.045), burnt * 0.9);
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }

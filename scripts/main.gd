@@ -14,28 +14,46 @@ const Perks = preload("res://scripts/perks.gd")
 const Defences = preload("res://scripts/defences.gd")
 const Ops = preload("res://scripts/ops.gd")
 const Missions = preload("res://scripts/missions.gd")
+const Threats = preload("res://scripts/threats.gd")
 const Cas = preload("res://scripts/cas.gd")
+const Campaign = preload("res://scripts/campaign.gd")
 
 const SECTORS :=["NORTH", "NORTHEAST", "EAST", "SOUTHEAST", "SOUTH", "SOUTHWEST", "WEST", "NORTHWEST"]
 const FOV_PRESETS := [30.0, 9.0, 2.6, 1.0]
 const TIME_SCALES := [1.0, 2.0, 4.0, 8.0]
 const TRACK_LIMIT := 4000.0
 const PALETTES := ["WHT", "BLK", "IRON", "DISCO"]
-const SPEED_MIN := 55.0
-const SPEED_MAX := 125.0
-const ALT_MIN := 450.0
-const ALT_MAX := 3600.0
+# the flight envelope belongs to the aircraft: see Campaign.VEHICLES and _apply_vehicle()
+var SPEED_MIN := 55.0
+var SPEED_MAX := 125.0
+var ALT_MIN := 450.0
+var ALT_MAX := 3600.0
 const R_MAX := 3000.0
 const MAX_BANK_DEG := 45.0
 const REINFORCE_PRICE := 1500
 const SAVE_PATH := "user://pilot.cfg"
 const TEST_SAVE_PATH := "user://pilot_autotest.cfg"
-const VERSION := "1.6"
+const VERSION := "1.7"
 # five waves make a day; surviving one repairs the refuge and pays out
 const DAY_LEN := 5
 const DAY_REPAIR := 20.0
 
-enum State { TITLE, PLAYING, PAUSED, OVER, ARMORY, LOADOUT, PERK }
+enum State { TITLE, PLAYING, PAUSED, OVER, ARMORY, LOADOUT, PERK, VEHICLE, DIFFICULTY }
+
+# The sortie is framed by three choices, made in this order and then locked: the aircraft, the
+# difficulty, and the loadout (which can be changed again only in the prep between waves).
+var vehicle: Dictionary = Campaign.VEHICLES[0]
+var difficulty: Dictionary = Campaign.DIFFICULTIES[1]
+var sel_vehicle := 0
+var sel_diff := 1
+var loadouts: Dictionary = {}      # the loadout last flown on each aircraft, by vehicle id
+var issued: Array = []             # standard kit lent by the aircraft, not owned by the career
+var prep := false                  # between waves: the armory is open and the clock is running
+var next_event := ""               # rolled when a wave is cleared, so the prep screen can forecast it
+var event_mods: Dictionary = {}    # stat modifiers of the running event
+var event_def: Dictionary = {}
+var palette_before := -1
+var lock_note := -100.0
 
 var state := State.TITLE
 var t := 0.0
@@ -86,6 +104,9 @@ var render_scale := 1.0
 var msaa := 2
 var horde_cap := 80000
 var weather_fx := true
+var shadows_on := true
+## 0 low, 1 normal, 2 high: how much secondary detail explosions get (fx.gd `detail`)
+var fx_level := 1
 # first-sortie tutorial
 var tutorial_on := true
 var tut_step := 0
@@ -101,6 +122,7 @@ var armory_opens := 0
 var ops
 # objectives inside a wave, danger-close calls and the campaign (missions.gd)
 var missions = null
+var threats = null
 # "gunship": you're Spectre's sensor operator. "cas": you fly the A-10 and the AI flies Spectre (cas.gd)
 var mode := "gunship"
 var cas = null
@@ -218,7 +240,6 @@ var flood := 0.0
 # bosses due this wave: [sim time, boss definition]
 var boss_queue: Array = []
 # shenanigans: now and then a wave comes with a twist
-const EVENTS := ["gold", "meteors", "supply", "blood", "pinata"]
 var wave_event := ""
 var event_until := 0.0
 var event_acc := 0.0
@@ -283,6 +304,8 @@ func _ready() -> void:
 	RenderingServer.global_shader_parameter_set("grid_power", 1.0)
 	RenderingServer.global_shader_parameter_set("flare_a", Vector4.ZERO)
 	RenderingServer.global_shader_parameter_set("flare_b", Vector4.ZERO)
+	RenderingServer.global_shader_parameter_set("blast_a", Vector4.ZERO)
+	RenderingServer.global_shader_parameter_set("blast_b", Vector4.ZERO)
 	_setup_env()
 	cam = Camera3D.new()
 	cam.near = 2.0
@@ -299,7 +322,9 @@ func _ready() -> void:
 		if arg.begins_with("--ao="):
 			ao_id = arg.substr(5)
 	var wb := WorldBuilder.new()
+	var first_world_node := get_child_count()
 	world = wb.build(self, ao_id)
+	_bake_height(first_world_node)
 	ao_base = String(world["base"])
 	corridors = world["corridors"]
 	refuge_name = world["refuge"]
@@ -339,6 +364,9 @@ func _ready() -> void:
 	missions = Missions.new()
 	missions.main = self
 	add_child(missions)
+	threats = Threats.new()
+	threats.main = self
+	add_child(threats)
 	pop0 = (world["survivor_spots"] as Array).size()
 	population = pop0
 	wx = (WEATHER["clear"] as Dictionary).duplicate()
@@ -369,11 +397,85 @@ func _ready() -> void:
 		_autotest_setup()
 
 
+## The height of everything standing in the AO, seen from straight above, as a texture: what the
+## shaders march through to find out whether the sun reaches a spot (thermal.gdshaderinc).
+## Drawn once on the GPU by an overhead camera, then kept as a half-float image.
+const HEIGHT_N := 4096
+var height_tex: ImageTexture
+
+
+func _bake_height(first_node: int) -> void:
+	RenderingServer.global_shader_parameter_set("height_map", null)
+	var vp := SubViewport.new()
+	vp.size = Vector2i(HEIGHT_N, HEIGHT_N)
+	vp.own_world_3d = true
+	vp.use_hdr_2d = true
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color.BLACK
+	var we := WorldEnvironment.new()
+	we.environment = e
+	vp.add_child(we)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/height.gdshader")
+	var big := AABB(Vector3(-9000, -100, -9000), Vector3(18000, 2000, 18000))
+	for i in range(first_node, get_child_count()):
+		var g := get_child(i) as GeometryInstance3D
+		if g == null or not g.material_override is ShaderMaterial:
+			continue
+		var path := ((g.material_override as ShaderMaterial).shader as Shader).resource_path
+		if not (path.ends_with("world.gdshader") or path.ends_with("tree.gdshader") or path.ends_with("car.gdshader")):
+			continue
+		var copy: GeometryInstance3D
+		if g is MultiMeshInstance3D:
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = (g as MultiMeshInstance3D).multimesh
+			copy = mmi
+		elif g is MeshInstance3D:
+			var mi := MeshInstance3D.new()
+			mi.mesh = (g as MeshInstance3D).mesh
+			copy = mi
+		else:
+			continue
+		copy.transform = (g as Node3D).transform
+		copy.material_override = mat
+		copy.custom_aabb = big
+		vp.add_child(copy)
+	var c := Camera3D.new()
+	c.projection = Camera3D.PROJECTION_ORTHOGONAL
+	c.size = 6800.0
+	c.near = 1.0
+	c.far = 2200.0
+	# looking straight down with north (-Z) at the top, so the picture lines up with the scorch map
+	c.transform = Transform3D(Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP), Vector3(0.0, 2000.0, 0.0))
+	vp.add_child(c)
+	add_child(vp)
+	c.current = true
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var img := vp.get_texture().get_image()
+	vp.queue_free()
+	if img == null or img.is_empty():
+		return
+	img.convert(Image.FORMAT_RH)
+	if "--dump-height" in OS.get_cmdline_user_args():
+		var dbg := img.duplicate() as Image
+		dbg.resize(1024, 1024, Image.INTERPOLATE_BILINEAR)
+		dbg.convert(Image.FORMAT_RGB8)
+		dbg.save_png("user://autotest/height.png")
+	height_tex = ImageTexture.create_from_image(img)
+	RenderingServer.global_shader_parameter_set("height_map", height_tex)
+
+
 func _exit_tree() -> void:
 	if state != State.TITLE:
 		save_pilot()
 	# let go of the scorch map, or the global shader parameter keeps it alive past exit
 	RenderingServer.global_shader_parameter_set("scorch_map", null)
+	RenderingServer.global_shader_parameter_set("height_map", null)
+	height_tex = null
 	scorch_tex = null
 	scorch_img = null
 	for rid in world.get("bodies", []):
@@ -403,6 +505,12 @@ func load_pilot() -> void:
 		var w: Dictionary = arsenal.by_id(String(id))
 		if not w.is_empty():
 			w["owned"] = true
+	arsenal.mastery = cf.get_value("pilot", "mastery", {})
+	# a career from before mastery: whatever you already moved on from, you are qualified on
+	for w in arsenal.weapons:
+		var nx: Dictionary = arsenal.next_of(w) if w.has("rung") else {}
+		if not nx.is_empty() and nx["owned"] and w["owned"] and arsenal.xp_of(w) < arsenal.qual_kills(w):
+			arsenal.mastery[String(w["id"])] = arsenal.qual_kills(w)
 	upg = cf.get_value("pilot", "upgrades", {})
 	pinned = String(cf.get_value("pilot", "pinned", ""))
 	evacuated = cf.get_value("pilot", "evacuated", {})
@@ -415,6 +523,17 @@ func load_pilot() -> void:
 			lo.append(String(id))
 	if not lo.is_empty():
 		arsenal.loadout = lo
+	loadouts = cf.get_value("pilot", "loadouts", {})
+	if not loadouts.has("ac130") and not lo.is_empty():
+		loadouts["ac130"] = lo.duplicate()
+	var saved_v := String(cf.get_value("pilot", "vehicle", "ac130"))
+	var saved_d := String(cf.get_value("pilot", "difficulty", "regular"))
+	for i in Campaign.VEHICLES.size():
+		if Campaign.VEHICLES[i]["id"] == saved_v:
+			sel_vehicle = i
+	for i in Campaign.DIFFICULTIES.size():
+		if Campaign.DIFFICULTIES[i]["id"] == saved_d:
+			sel_diff = i
 	mouse_sens = float(cf.get_value("settings", "mouse_sens", mouse_sens))
 	invert_y = bool(cf.get_value("settings", "invert_y", invert_y))
 	volume = float(cf.get_value("settings", "volume", volume))
@@ -431,6 +550,8 @@ func load_pilot() -> void:
 	msaa = int(cf.get_value("settings", "msaa", msaa))
 	horde_cap = int(cf.get_value("settings", "horde_cap", horde_cap))
 	weather_fx = bool(cf.get_value("settings", "weather_fx", weather_fx))
+	shadows_on = bool(cf.get_value("settings", "shadows", shadows_on))
+	fx_level = clampi(int(cf.get_value("settings", "fx_level", fx_level)), 0, 2)
 	tutorial_on = bool(cf.get_value("settings", "tutorial", tutorial_on))
 	var saved_keys: Dictionary = cf.get_value("settings", "keys", {})
 	for a in saved_keys:
@@ -455,7 +576,12 @@ func save_pilot() -> void:
 		best[ao_id] = wave
 	var cf := ConfigFile.new()
 	# in Iron Torment the career waits outside: only the XP (lifetime RP) and the best wave go home
-	var keep: Dictionary = iron_stash if iron else {"rp": rp, "owned": arsenal.owned_ids(), "loadout": arsenal.loadout, "upgrades": upg, "pinned": pinned}
+	var keep: Dictionary = iron_stash if iron else {"rp": rp, "owned": _career_owned(), "loadout": loadouts.get("ac130", arsenal.loadout), "upgrades": upg, "pinned": pinned}
+	if not iron and state != State.TITLE and mode == "gunship":
+		loadouts[String(vehicle["id"])] = arsenal.loadout.duplicate()
+	cf.set_value("pilot", "loadouts", loadouts)
+	cf.set_value("pilot", "vehicle", String(Campaign.VEHICLES[sel_vehicle]["id"]))
+	cf.set_value("pilot", "difficulty", String(Campaign.DIFFICULTIES[sel_diff]["id"]))
 	cf.set_value("pilot", "rp", keep["rp"])
 	cf.set_value("pilot", "rp_total", rp_total)
 	cf.set_value("pilot", "owned", keep["owned"])
@@ -463,6 +589,7 @@ func save_pilot() -> void:
 	cf.set_value("pilot", "best", best)
 	cf.set_value("pilot", "upgrades", keep["upgrades"])
 	cf.set_value("pilot", "pinned", keep["pinned"])
+	cf.set_value("pilot", "mastery", arsenal.mastery)
 	cf.set_value("pilot", "evacuated", evacuated)
 	cf.set_value("settings", "mouse_sens", mouse_sens)
 	cf.set_value("settings", "invert_y", invert_y)
@@ -477,12 +604,17 @@ func save_pilot() -> void:
 	cf.set_value("settings", "msaa", msaa)
 	cf.set_value("settings", "horde_cap", horde_cap)
 	cf.set_value("settings", "weather_fx", weather_fx)
+	cf.set_value("settings", "shadows", shadows_on)
+	cf.set_value("settings", "fx_level", fx_level)
 	cf.set_value("settings", "tutorial", tutorial_on)
 	cf.set_value("settings", "keys", keys)
 	cf.save(_save_path())
 
 
 func _apply_graphics() -> void:
+	RenderingServer.global_shader_parameter_set("shadow_k", 1.0 if shadows_on else 0.0)
+	if fx:
+		fx.detail = [0.5, 1.0, 1.6][fx_level]
 	if autotest:
 		horde.max_alive = horde_cap
 		return
@@ -545,7 +677,7 @@ func _spawn_tide(n: int, r0: float, r1: float) -> void:
 		var a := ang0 + randf_range(-half, half)
 		var r := randf_range(r0, r1)
 		var roll := randf()
-		var kind := 2 if roll < 0.012 else (1 if roll < 0.1 else 0)
+		var kind := 2 if roll < 0.012 else (1 if roll < 0.1 else (Horde.VOLATILE if roll < 0.1 + _volatile_frac() else 0))
 		if not horde.spawn(cos(a) * r, sin(a) * r, v * randf_range(0.97, 1.03), kind, randf_range(arrive.x, arrive.y)):
 			return
 
@@ -611,6 +743,10 @@ func recalc_stats() -> void:
 		var p: Dictionary = Perks.perk(String(pid))
 		if not p.is_empty():
 			apply.call(p["mods"], 1)
+	# the aircraft, the difficulty and whatever event is running
+	apply.call(vehicle["mods"], 1)
+	apply.call(difficulty["mods"], 1)
+	apply.call(event_mods, 1)
 	stats = s
 	if horde:
 		horde.chain_p = stat("add_chain")
@@ -660,7 +796,7 @@ func buy_upgrade(id: String) -> void:
 
 ## After every wave: three roguelite perks, pick one. They last for the rest of the sortie.
 func offer_perks(day_end := false) -> void:
-	perk_offers = Perks.roll_offers(perk_rng, day_end)
+	perk_offers = Perks.roll_offers(perk_rng, day_end, int(vehicle["cards"]))
 	state = State.PERK
 	sfx.stop_all_guns()
 	if not autotest:
@@ -676,7 +812,7 @@ func take_perk(i: int) -> void:
 	sfx.play("buy", -2.0, 1.2)
 	radio("TOC", "%s. %s" % [String(p["name"]).capitalize(), String(p["desc"])])
 	perk_offers = []
-	open_armory(true)
+	_begin_prep()
 
 
 func reroll_perks() -> void:
@@ -685,7 +821,7 @@ func reroll_perks() -> void:
 		return
 	rp -= reroll_cost
 	reroll_cost = int(reroll_cost * 1.6)
-	perk_offers = Perks.roll_offers(perk_rng)
+	perk_offers = Perks.roll_offers(perk_rng, false, int(vehicle["cards"]))
 	sfx.play("switch", -6.0, 1.3)
 
 
@@ -879,7 +1015,7 @@ func _apply_fov(c: Camera3D, deg: float) -> void:
 
 func _update_camera(dt: float) -> void:
 	fov = lerpf(fov, fov_target, 1.0 - exp(-dt * 6.0))
-	_apply_fov(cam, fov)
+	_apply_fov(cam, fov * (1.0 - 0.045 * punch))
 	cam.look_at_from_position(sensor_pos(), track, Vector3.UP)
 	# the turret is stabilised, not perfect: airframe vibration and turbulence leak through
 	var j := 0.00009 + shake * 0.0035
@@ -995,6 +1131,9 @@ func _update_aim() -> void:
 	else:
 		aim_point = track
 		aim_normal = Vector3.UP
+	if threats != null:
+		# a Screamer near the crosshair: where the sensor says it is looking is not quite where it is
+		aim_point += threats.aim_offset()
 	aim_range = from.distance_to(aim_point)
 
 
@@ -1141,13 +1280,15 @@ func _unhandled_input(e: InputEvent) -> void:
 			_rebind(key.keycode)
 			return
 		if state == State.PERK:
-			if key.keycode >= KEY_1 and key.keycode <= KEY_3:
+			if key.keycode >= KEY_1 and key.keycode <= KEY_4:
 				take_perk(key.keycode - KEY_1)
 			elif key.keycode == KEY_R:
 				reroll_perks()
 			return
 		if state == State.ARMORY:
-			if key.keycode in [keys["armory"], KEY_ESCAPE, KEY_ENTER, KEY_SPACE]:
+			if key.keycode == KEY_ENTER and armory_after_wave:
+				menu_action("start_wave")
+			elif key.keycode in [keys["armory"], KEY_ESCAPE, KEY_ENTER, KEY_SPACE]:
 				close_armory()
 			elif key.keycode >= KEY_1 and key.keycode <= KEY_9:
 				armory_tab = key.keycode - KEY_1
@@ -1158,11 +1299,24 @@ func _unhandled_input(e: InputEvent) -> void:
 			if key.keycode in [KEY_ENTER, KEY_SPACE]:
 				menu_action("launch")
 			elif key.keycode == KEY_ESCAPE:
-				state = State.TITLE
+				_back()
 			elif key.keycode >= KEY_1 and key.keycode <= KEY_9:
 				armory_tab = key.keycode - KEY_1
 			elif key.keycode == KEY_0:
 				armory_tab = 9
+			return
+		if state == State.VEHICLE or state == State.DIFFICULTY:
+			var n_opts := Campaign.VEHICLES.size() if state == State.VEHICLE else Campaign.DIFFICULTIES.size()
+			if key.keycode in [KEY_ENTER, KEY_SPACE]:
+				menu_action("pick:go")
+			elif key.keycode == KEY_ESCAPE:
+				_back()
+			elif key.keycode in [KEY_LEFT, KEY_A, KEY_UP, KEY_W]:
+				_pick_step(-1)
+			elif key.keycode in [KEY_RIGHT, KEY_D, KEY_DOWN, KEY_S]:
+				_pick_step(1)
+			elif key.keycode >= KEY_1 and key.keycode < KEY_1 + n_opts:
+				menu_action("pick:%d" % (key.keycode - KEY_1))
 			return
 		if state == State.TITLE:
 			var idx := ao_index()
@@ -1179,7 +1333,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			elif key.keycode in [KEY_DOWN, KEY_S, KEY_RIGHT, KEY_D]:
 				set_ao(String(WorldBuilder.AOS[posmod(idx + 1, WorldBuilder.AOS.size())]["id"]))
 			elif key.keycode in [KEY_ENTER, KEY_SPACE]:
-				open_loadout()
+				open_vehicle_select()
 			elif key.keycode == KEY_X:
 				menu_action("set:tv")
 			elif key.keycode == KEY_ESCAPE:
@@ -1211,6 +1365,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_SPACE:
 				if state == State.PLAYING:
 					_cycle_zoom()
+				return
+			KEY_ENTER:
+				if state == State.PLAYING and prep:
+					menu_action("start_wave")
 				return
 			KEY_BRACKETLEFT:
 				mouse_sens = maxf(0.2, mouse_sens - 0.1)
@@ -1290,18 +1448,22 @@ func _do_action(act: String) -> void:
 			var cur_w: Dictionary = arsenal.current()
 			if arsenal.restock_time(cur_w) <= 0.0:
 				arsenal.reload()
-			elif playing:
+			elif playing and _between_waves():
 				buy_restock(String(cur_w["id"]))
+			elif playing:
+				_locked("Resupply comes between waves, Spectre. Make what's aboard last.")
 		"a10":
 			if playing:
 				arsenal.quick_a10()
 		"sensor":
 			menu_action("set:tv")
 		"armory":
-			if playing:
+			if playing and not _between_waves() and mode == "gunship":
+				_locked("The armory opens when the wave is down. Fight with what you loaded.")
+			elif playing:
 				if tac_open:
 					_set_tac(false)
-				open_armory(false)
+				open_armory(prep)
 		"track":
 			if playing:
 				toggle_track()
@@ -1341,7 +1503,14 @@ func _back() -> void:
 	elif state == State.ARMORY:
 		close_armory()
 	elif state == State.LOADOUT:
+		state = State.TITLE if iron else State.DIFFICULTY
+		sfx.play("switch", -8.0, 0.9)
+	elif state == State.DIFFICULTY:
+		state = State.TITLE if iron else State.VEHICLE
+		sfx.play("switch", -8.0, 0.9)
+	elif state == State.VEHICLE:
 		state = State.TITLE
+		sfx.play("switch", -8.0, 0.9)
 	elif state == State.TITLE:
 		menu_panel = "settings"
 
@@ -1382,7 +1551,7 @@ func _menu_click(pos: Vector2) -> void:
 			_resume()
 		else:
 			menu_action(act)
-	elif state == State.ARMORY or state == State.LOADOUT or state == State.PERK:
+	elif state in [State.ARMORY, State.LOADOUT, State.PERK, State.VEHICLE, State.DIFFICULTY]:
 		menu_action(hud.hit_test(pos))
 	elif state == State.OVER and over_t > 2.5:
 		get_tree().reload_current_scene()
@@ -1407,7 +1576,7 @@ func _joy_button(b: JoyButton) -> void:
 			if playing:
 				toggle_track()
 			elif state == State.TITLE and menu_panel == "" and hud.hit_test(get_viewport().get_mouse_position()) == "":
-				open_loadout()
+				open_vehicle_select()
 			else:
 				_menu_click(get_viewport().get_mouse_position())
 		JOY_BUTTON_B:
@@ -1443,11 +1612,13 @@ func _joy_button(b: JoyButton) -> void:
 				State.PAUSED:
 					_resume()
 				State.TITLE:
-					open_loadout()
+					open_vehicle_select()
+				State.VEHICLE, State.DIFFICULTY:
+					menu_action("pick:go")
 				State.LOADOUT:
 					menu_action("launch")
 				State.ARMORY:
-					close_armory()
+					menu_action("start_wave" if armory_after_wave else "deploy")
 				State.OVER:
 					get_tree().reload_current_scene()
 		JOY_BUTTON_LEFT_STICK:
@@ -1457,12 +1628,16 @@ func _joy_button(b: JoyButton) -> void:
 			if playing:
 				set_orbit_center(Vector3.ZERO)
 		JOY_BUTTON_DPAD_LEFT:
-			if state == State.TITLE:
+			if state == State.VEHICLE or state == State.DIFFICULTY:
+				_pick_step(-1)
+			elif state == State.TITLE:
 				set_ao(String(WorldBuilder.AOS[posmod(ao_index() - 1, WorldBuilder.AOS.size())]["id"]))
 			elif playing:
 				cycle_time(-1)
 		JOY_BUTTON_DPAD_RIGHT:
-			if state == State.TITLE:
+			if state == State.VEHICLE or state == State.DIFFICULTY:
+				_pick_step(1)
+			elif state == State.TITLE:
 				set_ao(String(WorldBuilder.AOS[posmod(ao_index() + 1, WorldBuilder.AOS.size())]["id"]))
 			elif playing:
 				cycle_time(1)
@@ -1585,8 +1760,145 @@ func _start_game() -> void:
 	var names: Array = []
 	for w in arsenal.equipped():
 		names.append(String(w["short"]))
-	radio("PILOT", "Two-one copies. Loaded with %s. Kills earn requisition, B for the armory." % ", ".join(names))
+	radio("PILOT", "Two-one copies. %s, loaded with %s. What's aboard is what we fight with: the armory opens between waves." % [String(vehicle["name"]).capitalize(), ", ".join(names)])
 	save_pilot()
+
+
+# ---------------------------------------------------------------- aircraft & difficulty
+## Deploy: first the aircraft, then the difficulty, then the loadout. Each is locked once the
+## sortie is under way.
+func open_vehicle_select() -> void:
+	sfx.play("switch", -6.0)
+	if iron:
+		# Iron Torment flies one aircraft with one gun: only the difficulty is yours to choose
+		state = State.DIFFICULTY
+		return
+	state = State.VEHICLE
+
+
+func _pick_step(step: int) -> void:
+	if state == State.VEHICLE:
+		sel_vehicle = posmod(sel_vehicle + step, Campaign.VEHICLES.size())
+	else:
+		sel_diff = posmod(sel_diff + step, Campaign.DIFFICULTIES.size())
+	sfx.play("switch", -10.0, 1.3)
+
+
+## Confirm the highlighted aircraft or difficulty and move on to the next choice.
+func _pick_confirm() -> void:
+	if state == State.VEHICLE:
+		_apply_vehicle(Campaign.VEHICLES[sel_vehicle])
+		state = State.DIFFICULTY
+		sfx.play("clip", -6.0, 1.1)
+	elif state == State.DIFFICULTY:
+		difficulty = Campaign.DIFFICULTIES[sel_diff]
+		recalc_stats()
+		sfx.play("clip", -6.0, 1.1)
+		open_loadout()
+
+
+## Strap into an aircraft: its flight envelope, its weapon stations, the ladders it can carry,
+## its standard kit and its last loadout.
+func _apply_vehicle(v: Dictionary) -> void:
+	# hand back whatever the last aircraft lent us
+	if not iron and state != State.TITLE:
+		loadouts[String(vehicle["id"])] = arsenal.loadout.duplicate()
+	for id in issued:
+		arsenal.by_id(String(id))["owned"] = false
+	issued = []
+	vehicle = v
+	SPEED_MIN = float(v["speed"][0])
+	SPEED_MAX = float(v["speed"][1])
+	ALT_MIN = float(v["alt"][0])
+	ALT_MAX = float(v["alt"][1])
+	cmd_speed = float(v["start"][0])
+	speed = cmd_speed
+	cmd_alt = float(v["start"][1])
+	alt = cmd_alt
+	cmd_r = maxf(float(v["start"][2]), min_radius(speed))
+	orbit_r = cmd_r
+	arsenal.base_slots = int(v["slots"])
+	arsenal.allowed_cats = (v["cats"] as Array).duplicate()
+	threats.armor = float(v["airframe"])
+	recalc_stats()
+	if iron:
+		return
+	for id in v["issue"]:
+		var w: Dictionary = arsenal.by_id(String(id))
+		if not w.is_empty() and not w["owned"]:
+			w["owned"] = true
+			issued.append(String(id))
+	# the loadout last flown on this aircraft, or else its standard kit and whatever fits
+	var lo: Array = []
+	for id in loadouts.get(String(v["id"]), []):
+		var w: Dictionary = arsenal.by_id(String(id))
+		if not w.is_empty() and w["owned"] and arsenal.fits(w) and lo.size() < arsenal.slots() and not String(id) in lo:
+			lo.append(String(id))
+	if lo.is_empty():
+		for w in arsenal.weapons:
+			if w["owned"] and arsenal.fits(w) and w.has("cat") and lo.size() < arsenal.slots():
+				lo.append(String(w["id"]))
+	arsenal.loadout = lo
+	arsenal.cur = 0
+	arsenal.resupply()
+
+
+## What the career really owns: everything but the kit the aircraft lent for this sortie.
+func _career_owned() -> PackedStringArray:
+	var out := PackedStringArray()
+	for id in arsenal.owned_ids():
+		if not String(id) in issued:
+			out.append(String(id))
+	return out
+
+
+## Between waves, with the wave down and the next not yet begun: the only time the armory opens.
+func _between_waves() -> bool:
+	return not wave_active and wave > 0
+
+
+## Something the player asked for that has to wait for the prep.
+func _locked(line: String) -> void:
+	sfx.play("switch", -8.0, 0.7)
+	if real_t - lock_note > 6.0:
+		lock_note = real_t
+		radio("TOC", line, true)
+	banner = "LOCKED UNTIL THE WAVE IS CLEARED"
+	banner_t = real_t
+
+
+## The wave is down and the perk is chosen: two minutes to resupply, upgrade and re-arm, with
+## the forecast for the next wave on the screen. Skippable; the armory can be closed to look
+## around and reopened until the clock runs out.
+func _begin_prep() -> void:
+	prep = true
+	intermission = Campaign.PREP_TIME
+	open_armory(true)
+
+
+func _end_prep() -> void:
+	prep = false
+	intermission = 0.0
+	if state == State.ARMORY:
+		close_armory()
+	unlock_card = {}
+
+
+## How many infected a wave brings, before events.
+func wave_size(n: int) -> int:
+	var base := minf(220.0 * pow(1.55, n - 1), 400000.0) * float(world.get("horde_mult", 1.0))
+	if bool(world.get("torment", false)):
+		base = minf(30000.0 * pow(1.3, n - 1), 600000.0)
+	return int(base * float(difficulty["horde"]))
+
+
+## How many bosses a wave brings: every third wave is a boss wave, and they come in numbers later.
+func boss_count(n: int) -> int:
+	if bool(world.get("torment", false)):
+		return 3
+	if not Campaign.is_boss_wave(n):
+		return 0
+	return mini(1 + n / 9 + int(difficulty["boss_n"]), 5)
 
 
 # ---------------------------------------------------------------- loadout & armory
@@ -1610,7 +1922,7 @@ func _title_click(pick: String) -> void:
 			Engine.set_meta("ao_scroll", hud.ao_scroll_now)
 			set_ao(pick.substr(3))
 	elif pick == "menu:deploy":
-		open_loadout()
+		open_vehicle_select()
 	elif pick == "menu:cas":
 		if iron:
 			_start_game()
@@ -1628,6 +1940,26 @@ func menu_action(act: String) -> void:
 		_start_game()
 	elif act == "deploy":
 		close_armory()
+	elif act == "start_wave":
+		if prep:
+			_end_prep()
+			sfx.play("alarm", -10.0, 1.2)
+	elif act == "pick:go":
+		_pick_confirm()
+	elif act == "pick:back":
+		_back()
+	elif act.begins_with("pick:"):
+		# a click on a card highlights it; a click on the highlighted card confirms it
+		var i := int(act.substr(5))
+		var cur_i := sel_vehicle if state == State.VEHICLE else sel_diff
+		if i == cur_i:
+			_pick_confirm()
+		elif state == State.VEHICLE:
+			sel_vehicle = i
+			sfx.play("switch", -10.0, 1.3)
+		else:
+			sel_diff = i
+			sfx.play("switch", -10.0, 1.3)
 	elif act == "resume":
 		_resume()
 	elif act == "menu:settings":
@@ -1671,6 +2003,12 @@ func menu_action(act: String) -> void:
 				horde_cap = 80000 if horde_cap >= 50000 else 50000
 			"wx":
 				weather_fx = not weather_fx
+			"shadow":
+				shadows_on = not shadows_on
+			"fx-":
+				fx_level = maxi(fx_level - 1, 0)
+			"fx+":
+				fx_level = mini(fx_level + 1, 2)
 		_apply_graphics()
 		sfx.play("switch", -8.0, 1.2)
 		save_pilot()
@@ -1765,9 +2103,7 @@ func open_armory(after_wave: bool) -> void:
 
 func close_armory() -> void:
 	state = State.PLAYING
-	if armory_after_wave:
-		intermission = 8.0
-		armory_after_wave = false
+	armory_after_wave = false
 	if not autotest:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	sfx.play("switch", -6.0)
@@ -1788,7 +2124,14 @@ func armory_rows(cat: int) -> Array:
 			else:
 				status = "BUY"
 		var prev: Dictionary = arsenal.prev_of(w)
+		var why := ""
+		if status == "LOCKED":
+			if prev["owned"]:
+				why = "NEEDS %s / %s KILLS WITH THE %s." % [Hud.commas(arsenal.xp_of(prev)), Hud.commas(arsenal.qual_kills(prev)), String(prev["short"])]
+			else:
+				why = "NEEDS THE %s AT LEVEL 3." % String(prev["short"])
 		rows.append({"id": w["id"], "name": w["name"], "desc": w["desc"], "price": w["price"], "tier": w["tier"],
+			"level": arsenal.level_of(w), "xp": arsenal.xp_of(w), "qual": arsenal.qual_kills(w), "goal": arsenal.level_goal(w), "why": why,
 			"rung": int(w.get("rung", 0)), "of": size, "capstone": int(w.get("rung", 0)) == size - 1,
 			"next": status in ["BUY", "FUNDS"], "prev_name": String(prev.get("name", "")), "pinned": pinned == String(w["id"]),
 			"status": status, "equipped": arsenal.is_equipped(String(w["id"])), "restock": arsenal.restock_price(w)})
@@ -1832,7 +2175,9 @@ func buy(id: String) -> void:
 		# straight onto the air, over whatever was playing: the radio holds still in the armory
 		radio_cur = {"who": "CREW CHIEF", "text": String(ARRIVALS.get(id, "%s is aboard. Go break it in." % String(w["name"])))}
 		radio_t = 0.0
-		if not aboard:
+		if not aboard and not arsenal.fits(w):
+			radio("TOC", "%s won't fit a %s. It's in the hangar for an aircraft that can carry it." % [String(w["name"]), String(vehicle["name"]).capitalize()])
+		elif not aboard:
 			radio("TOC", "The aircraft is full: %s is in the hangar. Swap it in on the loadout tab." % String(w["name"]))
 		if id in ["nuke", "davy", "neutron"]:
 			radio("TOC", "Spectre, you have nuclear release authority. Mind the survivors and mind your own airframe.")
@@ -1897,6 +2242,8 @@ func next_goal() -> Dictionary:
 		for w in arsenal.in_category(c):
 			if w["owned"]:
 				continue
+			if not arsenal.fits(w):
+				break
 			if arsenal.unlocked(w) and (best.is_empty() or int(w["price"]) < int(best["price"])):
 				best = w
 			break
@@ -1950,6 +2297,7 @@ func buy_restock_all() -> void:
 # ---------------------------------------------------------------- waves
 func _begin_wave() -> void:
 	wave += 1
+	prep = false
 	wave_kills0 = kills
 	wave_rp0 = rp_total
 	wave_integrity0 = integrity
@@ -1965,10 +2313,9 @@ func _begin_wave() -> void:
 	ops.wave_started(wave)
 	# Hordes start as a few hundred and grow ~55% every wave. By wave 12 or so the horde is at
 	# the engine's cap and the spawner simply keeps it there: every approach packed out to the map edge.
-	to_spawn = int(minf(220.0 * pow(1.55, wave - 1), 400000.0) * float(world.get("horde_mult", 1.0)))
+	to_spawn = wave_size(wave)
 	var torment := bool(world.get("torment", false))
-	if torment:
-		to_spawn = int(minf(30000.0 * pow(1.3, wave - 1), 600000.0))
+	var boss_wave := boss_count(wave) > 0 and not torment
 	flood = clampf((wave - 6) / 7.0, 0.0, 1.0)
 	var dur := 50.0 + wave * 12.0
 	spawn_rate = to_spawn / dur
@@ -1982,7 +2329,9 @@ func _begin_wave() -> void:
 	active_corridors.shuffle()
 	active_corridors.resize(mini(2 + wave, corridors.size()))
 	wave_active = true
-	arsenal.resupply()
+	# full racks for free on the easier difficulties; from Veteran up, only what you bought or waited for
+	if wave == 1 or bool(difficulty["resupply"]):
+		arsenal.resupply()
 	banner = "DAY %d  //  WAVE %d  //  %s CONTACTS" % [day(), wave, Hud.commas(to_spawn + horde.alive_count)]
 	banner_t = real_t
 	missions.wave_started(wave)
@@ -2009,9 +2358,16 @@ func _begin_wave() -> void:
 	if wave > 1:
 		sfx.play("alarm", -12.0)
 	_schedule_bosses(dur)
-	# from wave 2, four waves in ten come with a twist
-	if wave >= 2 and wave_event == "" and randf() < 0.4:
-		_start_event(String(EVENTS[randi() % EVENTS.size()]))
+	threats.schedule(dur)
+	if boss_wave:
+		var bn := boss_queue.size()
+		banner = "BOSS WAVE  //  WAVE %d  //  %s" % [wave, "ONE BIG ONE" if bn == 1 else "%d BIG ONES" % bn]
+		radio("TOC", "Wave %d is a boss wave, Spectre. %s out there with the herd, tougher than the last. It doesn't end until %s down." % [wave, "Something big is" if bn == 1 else "%d big ones are" % bn, "it's" if bn == 1 else "they're"], true)
+	# the twist that was forecast in the prep, if there was one
+	var ev := next_event
+	next_event = ""
+	if ev != "" and wave_event == "":
+		_start_event(ev)
 	# a mega-horde masses far out (from wave 4, or from the start on the big AOs): a target worth a big weapon
 	var mega_from := int(world.get("mega_from", 4))
 	if wave >= mega_from:
@@ -2024,35 +2380,41 @@ func _begin_wave() -> void:
 		banner = "MEGA-HORDE  //  %s  //  %s" % [s, Hud.commas(n)]
 
 
-## Bosses turn up now and then from wave 3, more often and in pairs later on.
+## Every third wave is a boss wave: one boss at first, more later, each tougher than the wave's
+## number alone would make it. Past wave 10 a stray may turn up on the waves between.
 func _schedule_bosses(dur: float) -> void:
 	boss_queue.clear()
-	var n := 0
 	var torment := bool(world.get("torment", false))
-	if wave >= 3 and randf() < 0.3 + 0.06 * wave:
+	var n := boss_count(wave)
+	if n == 0 and wave >= 10 and randf() < 0.25:
 		n = 1
-	if wave >= 7:
-		n += int(randf() < 0.5) + (wave - 7) / 4
-	if torment:
-		# three in every tide, from the first
-		n = 3
-	for k in mini(n, 5):
-		var pool: Array = []
-		var total := 0.0
-		for d in horde.BOSSES:
-			if d["id"] == "pinata":
-				continue
-			if wave >= int(d["min_wave"]) or (torment and d["id"] != "colossus") or (torment and wave >= 5):
-				pool.append(d)
-				total += float(d["odds"])
-		var roll := randf() * total
-		var pick: Dictionary = pool[0]
-		for d in pool:
-			roll -= float(d["odds"])
-			if roll <= 0.0:
-				pick = d
-				break
+	for k in n:
+		var pick := _pick_boss()
+		if pick.is_empty():
+			break
 		boss_queue.append([t + (randf_range(1.0, 4.0) if torment else randf_range(12.0, dur * 0.8)), pick])
+
+
+## A boss this wave is far enough along for, by its odds.
+func _pick_boss() -> Dictionary:
+	var torment := bool(world.get("torment", false))
+	var pool: Array = []
+	var total := 0.0
+	for d in horde.BOSSES:
+		if d["id"] == "pinata":
+			continue
+		# a boss wave reaches one wave ahead for what it brings
+		if wave + int(Campaign.is_boss_wave(wave)) >= int(d["min_wave"]) or (torment and d["id"] != "colossus") or (torment and wave >= 5):
+			pool.append(d)
+			total += float(d["odds"])
+	if pool.is_empty():
+		return {}
+	var roll := randf() * total
+	for d in pool:
+		roll -= float(d["odds"])
+		if roll <= 0.0:
+			return d
+	return pool[0]
 
 
 func _update_bosses_due() -> void:
@@ -2074,7 +2436,9 @@ func spawn_boss(def: Dictionary, at := Vector3.INF) -> void:
 			ang += randf_range(-0.8, 0.8) * float(c["half"])
 		var r := maxf(randf_range(1900.0, 2600.0), float(c["rmin"]) + 200.0)
 		pos = Vector3(cos(ang), 0.0, sin(ang)) * r
-	var hp := float(def["hp"]) * (1.0 + 0.15 * maxi(0, wave - int(def["min_wave"])))
+	var hp := float(def["hp"]) * (1.0 + 0.15 * maxi(0, wave - int(def["min_wave"]))) * float(difficulty["boss_hp"])
+	if Campaign.is_boss_wave(wave) and not def.has("pinata"):
+		hp *= 1.25
 	var i: int = horde.spawn_boss(def, pos.x, pos.z, arrive.y + float(def["scale"]) * 1.5, hp)
 	if i < 0:
 		return
@@ -2109,6 +2473,15 @@ func _boss_events() -> void:
 					radio("TOC", "Splash the %s! Hell of a kill, Spectre. Bounty of %s RP approved." % [name_s.to_lower(), Hud.commas(bounty)], true)
 				fx.explosion(pos, 3)
 				sfx.play_at("exp_large", pos, cam.global_position, 6.0, 0.6)
+				_callout("%s DOWN" % name_s, "+%s RP BOUNTY" % Hud.commas(bounty), 3)
+				if def.has("spill"):
+					# the nest on its back splits open and everything in it runs for the wall
+					for j in int(def["spill"]):
+						var so := Vector2.from_angle(randf() * TAU) * randf_range(3.0, 24.0)
+						horde.spawn(pos.x + so.x, pos.z + so.y, randf_range(2.6, 3.4) * speed_event, 1, randf_range(arrive.x, arrive.y))
+					for j in 14:
+						fx.particle(false, pos + Vector3(randf_range(-8, 8), 3.0, randf_range(-8, 8)), Vector3(randf_range(-6, 6), randf_range(2, 7), randf_range(-6, 6)), randf_range(5.0, 9.0), 5.0, 20.0, 0.6, 2, 0.0, 0.5)
+					radio("TOC", "The carrier's split open! Runners, a lot of them, coming out of it and heading in.", true)
 				if def.has("burst"):
 					# it goes up and takes the crowd around it along
 					var k: int = horde.blast(pos + Vector3.UP, 25.0, float(def["burst"]), 30.0, 26.0)
@@ -2193,7 +2566,7 @@ func _update_sky(delta: float, dt: float) -> void:
 	var warm := clampf(1.0 - elev * 3.0, 0.0, 1.0) * day_k
 	var w_sun: float = wx["sun"]
 	var az := PI * (tod - 6.0) / 12.0
-	var sd := Vector3(-cos(az), maxf(elev, 0.08) * 1.3, -0.4).normalized() if day_k > 0.05 else Vector3(0.35, 0.8, -0.45).normalized()
+	var sd := Vector3(-cos(az), maxf(elev, 0.08) * 1.3, -0.8).normalized() if day_k > 0.05 else Vector3(0.35, 0.8, -0.45).normalized()
 	var sun_c := Vector3(1.0, 0.98, 0.92).lerp(Vector3(1.0, 0.6, 0.34), warm) * 0.85 * day_k * w_sun
 	var moon_c := Vector3(0.1, 0.12, 0.18) * (1.0 - day_k) * (0.35 + 0.65 * w_sun)
 	var amb := Vector3(0.025, 0.035, 0.06).lerp(Vector3(0.27, 0.31, 0.37), day_k) * (1.0 + (1.0 - w_sun) * 0.5)
@@ -2297,7 +2670,7 @@ func tut_text() -> String:
 		6:
 			return "SENSOR  //  %s switches between the IR imager and the colour TV camera. IR owns the night." % key_name("sensor")
 		7:
-			return "ARMORY  //  Kills earn requisition. %s (or Back) opens the armory: weapons, upgrades, defences." % key_name("armory")
+			return "ARMORY  //  Kills earn requisition. Clear the wave and you get two minutes in the armory: weapons, upgrades, restocks. It stays shut while they're coming."
 		8:
 			return "FLYING  //  %s/%s throttle, %s/%s altitude, %s/%s orbit. Low and slow is accurate; high and wide is safe." % [key_name("throttle_up"), key_name("throttle_down"), key_name("climb"), key_name("descend"), key_name("orbit_in"), key_name("orbit_out")]
 		9:
@@ -2308,39 +2681,134 @@ func tut_text() -> String:
 ## Wave events. Gold Rush and Meteor Shower run on a clock; Blood Moon lasts the wave;
 ## Supply Drop and the Golden Pinata happen once.
 func _start_event(id: String) -> void:
+	var def: Dictionary = Campaign.event(id)
+	if def.is_empty():
+		return
 	wave_event = id
+	event_def = def
 	event_acc = 0.0
-	event_until = t + 1.0
+	var dur := float(def["dur"])
+	event_until = INF if dur < 0.0 else t + maxf(dur, 1.0)
+	event_mods = (def.get("mods", {}) as Dictionary).duplicate()
+	var c: Dictionary = active_corridors[randi() % active_corridors.size()] if not active_corridors.is_empty() else corridors[0]
+	var ca: float = c["ang"]
+	var cname := String(SECTORS[horde.sector_of(cos(ca), sin(ca))])
+	var title := "%s  //  %s" % [String(def["name"]), String(def["line"])]
 	match id:
+		# ------------------------------------------------------------ helpful
 		"gold":
 			rp_event = 3.0
-			event_until = t + 45.0
-			banner = "GOLD RUSH  //  x3 REQUISITION  //  45 S"
 			radio("TOC", "Spectre, Overwatch. Command just tripled the bounty for the next forty-five seconds. Make it rain.", true)
 		"meteors":
-			event_until = t + 30.0
-			banner = "METEOR SHOWER  //  30 S"
 			radio("TOC", "Uh, Spectre, NORAD reports a meteor shower coming down right on the AO. Enjoy the show.", true)
 		"supply":
 			for w in arsenal.weapons:
 				if w["owned"]:
 					arsenal.fill(w)
-			banner = "SUPPLY DROP  //  EVERY RACK FULL"
 			radio("LOADMASTER", "Resupply bird just topped us off. Every rack is full, Spectre.", true)
 			sfx.play("buy", 0.0)
+		"militia":
+			radio("OVERWATCH", "Everyone who can hold a rifle is on the wall for this one, Spectre. We'll carry our share.", true)
+		"engineers":
+			integrity = minf(100.0, integrity + 15.0)
+			radio("OVERWATCH", "Engineers just came in by air with a load of steel. They're patching as fast as they can weld.", true)
+		"overclock":
+			radio("LOADMASTER", "Depot sent the good stuff. Hot loads on every gun, and the crews are flying through reloads.", true)
+		"airbridge":
+			radio("TOC", "Spectre, you've got a tanker and two resupply birds in trail for this wave. Spend it, it's coming back.", true)
+		"crate":
+			var pool: Array = Perks.PERKS.filter(func(p: Dictionary) -> bool: return int(p["rarity"]) == (2 if randf() < 0.2 else 1))
+			if pool.is_empty():
+				pool = Perks.PERKS
+			var gift: Dictionary = pool[randi() % pool.size()]
+			perks_taken.append(String(gift["id"]))
+			title = "UNMARKED CRATE  //  %s" % String(gift["name"])
+			radio("CREW CHIEF", "Somebody left a crate on the ramp with no paperwork. %s. %s I'm not asking." % [String(gift["name"]).capitalize(), String(gift["desc"])], true)
+			sfx.play("buy", 0.0, 1.2)
+		# ------------------------------------------------------------ harmful
 		"blood":
 			rp_event = 2.0
 			speed_event = 1.4
-			event_until = INF
-			banner = "BLOOD MOON  //  FASTER  //  x2 REQUISITION"
 			radio("TOC", "Blood moon tonight, Spectre. They're moving faster, and the bounty's doubled.", true)
+		"stampede":
+			# a pack of runners breaks out of the herd on one approach and comes in at a dead sprint
+			var n := clampi(120 + wave * 45, 200, 1400)
+			_spawn_clump(c, n, maxf(randf_range(1300.0, 1700.0), float(c["rmin"]) + 150.0), 1.5, 1)
+			rp_event = 2.0
+			title = "STAMPEDE  //  %s RUNNERS  //  %s  //  x2 REQUISITION" % [Hud.commas(n), cname]
+			radio("TOC", "Spectre, something spooked them. %s runners just broke out of the herd on the %s approach and they are not slowing down. Bounty's doubled while it lasts." % [Hud.commas(n), cname.to_lower()], true)
+		"icing":
+			radio("FCO", "Ice on the turret window. I've lost the long lens and the picture's full of snow. It'll hold till we're off station.", true)
+		"shortage":
+			radio("LOADMASTER", "Bad news from the rear: the supply line's cut. Whatever's coming up from the hold is coming up slow.", true)
+		"front":
+			active_corridors = corridors.duplicate()
+			var extra := int(to_spawn * 0.4)
+			to_spawn += extra
+			spawn_rate *= 1.4
+			radio("TOC", "Spectre, they've opened a second front. Every approach is live and there are %s more of them than we counted." % Hud.commas(extra), true)
+		"brutes":
+			var n := clampi(30 + wave * 6, 40, 160)
+			_spawn_clump(c, n, maxf(randf_range(1500.0, 1900.0), float(c["rmin"]) + 150.0), 1.0, 2)
+			title = "BRUTE COLUMN  //  %d BRUTES  //  %s" % [n, cname]
+			radio("TOC", "Column of brutes on the %s approach, %d of them shoulder to shoulder. Small arms won't stop that." % [cname.to_lower(), n], true)
+		"aftershock":
+			integrity = maxf(1.0, integrity - 8.0)
+			kick(0.9)
+			flash = maxf(flash, 0.3)
+			radio("OVERWATCH", "Ground just shook under us. There are cracks right through the wall, Spectre. It won't take what it took yesterday.", true)
+		"jammed":
+			radio("TOC", "Spec... two-one... comms are... relay everything twice. Support will be slow.", true)
+		"friend":
+			var pick := _pick_boss()
+			if not pick.is_empty():
+				boss_queue.append([t + randf_range(10.0, 40.0), pick])
+			radio("TOC", "Correction on the boss count, Spectre. It brought a friend.", true)
+		# ------------------------------------------------------------ strange
+		"keg":
+			radio("TOC", "Spectre, this herd's rotten with volatiles. One in five by our count. Light one and the rest will follow.", true)
 		"pinata":
 			for d in horde.BOSSES:
 				if d["id"] == "pinata":
-					spawn_boss(d)
-	if id != "pinata":
-		banner_t = real_t
-		sfx.play("alarm", -8.0, 1.5)
+					for k in 1 + int(wave >= 6) + int(wave >= 10):
+						spawn_boss(d)
+		"disco":
+			palette_before = palette
+			palette = PALETTES.find("DISCO")
+			rp_event = 1.5
+			radio("FCO", "Uh. The imager's doing a thing. I didn't touch it. Honestly it's kind of working for me.", true)
+		"conga":
+			active_corridors = [c]
+			title = "CONGA LINE  //  THE WHOLE WAVE  //  %s" % cname
+			radio("TOC", "This is new. All of them, one approach, the %s, nose to tail. I don't know what to tell you, Spectre." % cname.to_lower(), true)
+		"cold":
+			radio("FCO", "Temperature's dropped off a cliff out there and most of that herd is as cold as the street. The IR's going to miss them. TV [%s]." % key_name("sensor"), true)
+		"molasses":
+			speed_event = 0.6
+			rp_event = 0.5
+			radio("TOC", "They're barely moving today. Command noticed too: half bounty until they pick it up.", true)
+		"audit":
+			var amount := maxi(int(rp * 0.15), 500)
+			if randf() < 0.5:
+				rp += amount
+				rp_total += amount
+				title = "THE AUDIT  //  +%s RP  //  AN ERROR IN YOUR FAVOUR" % Hud.commas(amount)
+				radio("TOC", "Spectre, accounting has been through your requisition. Turns out we owed you %s. Don't spend it all at once." % Hud.commas(amount), true)
+				sfx.play("buy", 0.0)
+			else:
+				amount = mini(amount, rp)
+				rp -= amount
+				title = "THE AUDIT  //  -%s RP  //  ACCOUNTING REGRETS" % Hud.commas(amount)
+				radio("TOC", "Spectre, accounting has been through your requisition. %s is being recovered. I just read them out, I don't write them." % Hud.commas(amount), true)
+		"quiet":
+			next_clump = t + 30.0
+			spawn_rate *= 3.0
+			radio("TOC", "Wave %d... Spectre, I've got nothing on the scope. Nothing at all. I don't like it." % wave, true)
+	recalc_stats()
+	banner = title
+	banner_t = real_t
+	var kind := String(def["kind"])
+	sfx.play("alarm", -8.0, 1.5 if kind == "bad" else (1.9 if kind == "good" else 0.9))
 
 
 func _update_event(dt: float) -> void:
@@ -2356,25 +2824,51 @@ func _update_event(dt: float) -> void:
 
 
 func _end_event() -> void:
-	if wave_event == "gold":
-		radio("TOC", "Gold rush is over. Bounty's back to normal.")
-	elif wave_event == "blood":
-		radio("TOC", "The blood moon's setting.")
+	match wave_event:
+		"gold":
+			radio("TOC", "Gold rush is over. Bounty's back to normal.")
+		"stampede":
+			radio("TOC", "Stampede bounty's closed. Back to normal rates.")
+		"blood":
+			radio("TOC", "The blood moon's setting.")
+		"disco":
+			if palette == PALETTES.find("DISCO") and palette_before >= 0:
+				palette = palette_before
+			radio("FCO", "Imager's back to normal. I miss it already.")
+	palette_before = -1
 	wave_event = ""
+	event_def = {}
 	rp_event = 1.0
 	speed_event = 1.0
+	if not event_mods.is_empty():
+		event_mods = {}
+		recalc_stats()
 
 
 ## The HUD line for a running event, or "".
 func event_text() -> String:
-	match wave_event:
-		"gold":
-			return "GOLD RUSH  x3 REQUISITION  %d S" % int(event_until - t)
-		"meteors":
-			return "METEOR SHOWER  %d S" % int(event_until - t)
-		"blood":
-			return "BLOOD MOON  x2 REQUISITION  //  THEY'RE FASTER"
-	return ""
+	if wave_event == "" or event_def.is_empty():
+		return ""
+	var s := "%s  //  %s" % [String(event_def["name"]), String(event_def["line"])]
+	if event_until < INF and float(event_def["dur"]) > 0.0:
+		s += "  %d S" % int(event_until - t)
+	return s
+
+
+## What the prep screen says about the next wave: its size, whether it is a boss wave, and the
+## forecast (a strange event is only ever "something strange").
+func forecast() -> Dictionary:
+	var n := wave + 1
+	var out := {"wave": n, "size": wave_size(n), "bosses": boss_count(n), "event": "", "kind": "", "boss_in": 0}
+	var k := n
+	while not Campaign.is_boss_wave(k):
+		k += 1
+	out["boss_in"] = k - n
+	if next_event != "":
+		var def: Dictionary = Campaign.event(next_event)
+		out["kind"] = String(def["kind"])
+		out["event"] = "SOMETHING STRANGE ON THE WIRE" if def["kind"] == "odd" else "%s  //  %s" % [String(def["name"]), String(def["line"])]
+	return out
 
 
 ## A moon has landed. The sensor saturates, the refuge suffers if it was close, the airframe rings.
@@ -2406,7 +2900,18 @@ func bonus_rp(n: int, pos: Vector3) -> void:
 		popups.append({"pos": pos + Vector3(0, 6, 0), "text": "$%d" % g, "t": real_t, "big": false})
 
 
-func _spawn_clump(c: Dictionary, n: int, r_at := -1.0, speed_scale := 1.0) -> void:
+## How much of the ordinary herd is volatile: none before wave 3, a few in a hundred after, and
+## one in five while the Powder Keg event runs.
+func _volatile_frac() -> float:
+	if wave_event == "keg":
+		return 0.2
+	return 0.0 if wave < 3 else clampf(0.012 + 0.004 * (wave - 3), 0.0, 0.05)
+
+
+var strain_called := {}
+
+
+func _spawn_clump(c: Dictionary, n: int, r_at := -1.0, speed_scale := 1.0, force_kind := -1) -> void:
 	# Hordes mass well outside the town, 1.2-2.8 km out, and walk in: a gunship engages them
 	# on the approach, not at point blank. Some infected still emerge from the buildings.
 	var lo := maxf(arrive.y + 30.0, float(c["rmin"]))
@@ -2435,12 +2940,24 @@ func _spawn_clump(c: Dictionary, n: int, r_at := -1.0, speed_scale := 1.0) -> vo
 	var perp := Vector2(-radial.y, radial.x)
 	var kind := 0
 	var roll := randf()
-	if n <= 400:
+	if force_kind >= 0:
+		kind = force_kind
+	elif n <= 400:
 		if roll < brute_frac:
 			kind = 2
 			n = mini(n, 14)
 		elif roll < brute_frac + runner_frac:
 			kind = 1
+		elif (wave >= 5 and roll < brute_frac + runner_frac + clampf(0.05 + 0.012 * (wave - 5), 0.0, 0.14)) or (wave_event == "cold" and roll < 0.7):
+			# a pack of husks: cold, quick and quiet
+			kind = Horde.HUSK
+			if wave_event != "cold":
+				n = mini(n, 60)
+			if not strain_called.has("husk") and state == State.PLAYING and not autotest:
+				strain_called["husk"] = true
+				radio("FCO", "Radar's painting a pack the IR can't see. Cold bodies. Husks. Flip to the TV [%s] and they stand right out." % key_name("sensor"), true)
+				banner = "HUSKS  //  COLD ON THE IR  //  USE THE TV [%s]" % key_name("sensor")
+				banner_t = real_t
 	# Human-scale gaits: a healthy adult walks ~1.3 m/s and jogs ~3 m/s.
 	# The herd walks a steady human pace; runners manage a ragged jog; brutes lumber.
 	var base_v := randf_range(0.9, 1.4) * (1.0 + wave * 0.01) * speed_scale * stat("horde_speed")
@@ -2448,13 +2965,22 @@ func _spawn_clump(c: Dictionary, n: int, r_at := -1.0, speed_scale := 1.0) -> vo
 		base_v = randf_range(2.4, 3.4)
 	elif kind == 2:
 		base_v = randf_range(0.6, 0.9)
+	elif kind == Horde.HUSK:
+		base_v = randf_range(1.7, 2.2)
+	if force_kind >= 0:
+		base_v *= speed_scale
 	base_v *= speed_event
+	var vol_frac := _volatile_frac() if kind == 0 else 0.0
+	if vol_frac > 0.0 and not strain_called.has("vol") and state == State.PLAYING and not autotest:
+		strain_called["vol"] = true
+		radio("FCO", "See the ones glowing white in the pack? Volatiles. Full of gas. Put a round in one and it takes its neighbours with it.", true)
 	var spread_r := 3.0 + sqrt(n) * 1.6
 	for i in n:
 		var rr := r + randfn(0.0, spread_r)
 		var ll := lat + clampf(randfn(0.0, spread_lat * 0.6), -spread_lat, spread_lat)
 		var p := radial * rr + perp * ll
-		if not horde.spawn(p.x, p.y, base_v * randf_range(0.9, 1.1), kind, randf_range(arrive.x, arrive.y)):
+		var kd := Horde.VOLATILE if (vol_frac > 0.0 and randf() < vol_frac) else kind
+		if not horde.spawn(p.x, p.y, base_v * randf_range(0.9, 1.1), kd, randf_range(arrive.x, arrive.y)):
 			return
 
 
@@ -2479,9 +3005,10 @@ func _update_waves(dt: float) -> void:
 					_spawn_clump(active_corridors[randi() % active_corridors.size()], n)
 				to_spawn -= n
 				next_clump += n / spawn_rate
-	elif horde.alive_count - horde.farm_alive <= 0 and boss_queue.is_empty() and not missions.evac_running():
+	elif horde.alive_count - horde.farm_alive - horde.hold.size() <= 0 and boss_queue.is_empty() and not missions.evac_running():
 		wave_active = false
-		if wave_event == "blood":
+		threats.withdraw()
+		if wave_event != "":
 			_end_event()
 		_wave_cleared()
 
@@ -2496,6 +3023,8 @@ func _wave_cleared() -> void:
 		lines.append(["Flawless defence: the walls held", int(base * 0.5)])
 	elif integrity >= 75.0:
 		lines.append(["Refuge above 75%", int(base * 0.2)])
+	if Campaign.is_boss_wave(wave):
+		lines.append(["Boss wave broken", 1500 * (wave / Campaign.BOSS_EVERY)])
 	var day_end := wave % DAY_LEN == 0
 	var repaired := 0.0
 	if day_end:
@@ -2522,9 +3051,12 @@ func _wave_cleared() -> void:
 		sfx.play("buy", 0.0, 0.8)
 	else:
 		banner = "WAVE %d CLEARED  //  +%s RP" % [wave, Hud.commas(bonus)]
-		radio("TOC", "Spectre, Overwatch. Sector's cold. Requisition is open, rearm while you can.")
+		radio("TOC", "Spectre, Overwatch. Sector's cold. You have two minutes: the armory's open, rearm while you can.")
 	banner_t = real_t
-	arsenal.resupply()
+	if bool(difficulty["resupply"]):
+		arsenal.resupply()
+	# the next wave's twist is decided now, so the prep can be spent getting ready for it
+	next_event = "" if bool(world.get("torment", false)) else Campaign.roll_event(wave + 1, difficulty)
 	save_pilot()
 	if mode == "cas":
 		# no perk screen in the cockpit: a breather, then the next wave
@@ -2595,11 +3127,122 @@ func standoff_mult(pos: Vector3) -> float:
 	return 1.0 + clampf((Vector2(pos.x, pos.z).length() - 600.0) / 1800.0, 0.0, 1.0) * stat("standoff")
 
 
-func add_kills(k: int, pos: Vector3, popup := true) -> void:
+# ---------------------------------------------------------------- the feel of it
+## Kill streak: keep killing and it climbs through tiers, each worth +5% requisition; go four
+## seconds without a kill and it's gone. Only your own fire counts (and the support you call),
+## not the refuge's passive defences.
+const STREAK_HOLD := 4.0
+const STREAK_AT := [25, 100, 300, 800, 2000, 5000, 12000]
+const STREAK_NAMES := ["KILLING SPREE", "RAMPAGE", "SLAUGHTER", "MASSACRE", "CARNAGE", "ANNIHILATION", "EXTINCTION EVENT"]
+## One detonation, this many dead.
+const BLAST_AT := [40, 150, 500, 1500, 5000]
+const BLAST_NAMES := ["GOOD EFFECT ON TARGET", "PACK WIPED", "MASS CASUALTY", "OBLITERATED", "BIBLICAL"]
+var streak := 0
+var streak_t := -100.0
+var streak_tier := 0
+var streak_best := 0
+var callout := {}             # {text, sub, t, rank}: the big line under the reticle
+var hit_t := -100.0           # the hit marker on the reticle: when, and how many it dropped
+var hit_k := 0
+var hit_snd_cd := 0.0
+var punch := 0.0              # a blast in view punches the zoom for an instant
+var slowmo := 0.0             # seconds of slow motion left after a truly enormous hit
+var slowmo_cd := 0.0
+var blasts: Array = []        # fireballs lighting the ground for the TV camera: {pos, w, t0, dur}
+
+
+func streak_mult() -> float:
+	return 1.0 + 0.05 * streak_tier
+
+
+func _callout(text: String, sub: String, rank: int) -> void:
+	# a bigger line still on screen isn't bumped by a smaller one
+	if not callout.is_empty() and real_t - float(callout["t"]) < 1.3 and int(callout["rank"]) > rank:
+		return
+	callout = {"text": text, "sub": sub, "t": real_t, "rank": rank}
+
+
+## One blast (or one shock front) killed k: say so, and for the truly enormous, hold the moment.
+func blast_callout(k: int) -> void:
+	var tier := 0
+	for th: int in BLAST_AT:
+		if k >= th:
+			tier += 1
+	if tier == 0:
+		return
+	_callout(String(BLAST_NAMES[tier - 1]), "%s KILLED IN ONE BLAST" % Hud.commas(k), tier + 1)
+	sfx.play("lock", -6.0, 0.7 + 0.12 * tier)
+	if tier >= 3 and slowmo_cd <= 0.0 and time_scale <= 1.0 and not autotest:
+		slowmo = 0.7
+		slowmo_cd = 25.0
+
+
+func _add_streak(k: int) -> void:
+	if real_t - streak_t > STREAK_HOLD:
+		streak = 0
+		streak_tier = 0
+	streak += k
+	streak_t = real_t
+	streak_best = maxi(streak_best, streak)
+	var tier := 0
+	for th: int in STREAK_AT:
+		if streak >= th:
+			tier += 1
+	if tier > streak_tier:
+		streak_tier = tier
+		_callout(String(STREAK_NAMES[tier - 1]), "STREAK %s  //  +%d%% REQUISITION" % [Hud.commas(streak), tier * 5], tier)
+		sfx.play("buy", -8.0, 0.9 + 0.1 * tier)
+
+
+## A fireball lights the street around it for the colour TV (blast_a / blast_b in the shaders).
+func blast_light(pos: Vector3, w: float, dur: float) -> void:
+	var b := {"pos": pos + Vector3.UP * (4.0 + w * 3.0), "w": w, "t0": t, "dur": dur}
+	if blasts.size() < 2:
+		blasts.append(b)
+		return
+	var weakest := 0
+	for i in 2:
+		if _blast_w(blasts[i]) < _blast_w(blasts[weakest]):
+			weakest = i
+	if _blast_w(blasts[weakest]) < w:
+		blasts[weakest] = b
+
+
+func _blast_w(b: Dictionary) -> float:
+	var k := 1.0 - (t - float(b["t0"])) / float(b["dur"])
+	return float(b["w"]) * k * k if k > 0.0 else 0.0
+
+
+func _update_feel(delta: float) -> void:
+	hit_snd_cd -= delta
+	slowmo_cd -= delta
+	slowmo = maxf(0.0, slowmo - delta)
+	punch *= exp(-delta * 7.0)
+	if streak > 0 and real_t - streak_t > STREAK_HOLD:
+		if streak_tier >= 2:
+			_feed("STREAK ENDED  //  %s" % Hud.commas(streak))
+		streak = 0
+		streak_tier = 0
+	for i in range(blasts.size() - 1, -1, -1):
+		if _blast_w(blasts[i]) <= 0.0:
+			blasts.remove_at(i)
+	# in daylight the sun drowns it; after dark a fireball is the only light there is
+	var dim := 1.0 - 0.7 * light
+	for i in 2:
+		var v := Vector4.ZERO
+		if i < blasts.size():
+			var p: Vector3 = blasts[i]["pos"]
+			v = Vector4(p.x, p.y, p.z, _blast_w(blasts[i]) * dim)
+		RenderingServer.global_shader_parameter_set("blast_a" if i == 0 else "blast_b", v)
+
+
+func add_kills(k: int, pos: Vector3, popup := true, streaky := true) -> void:
 	if k <= 0:
 		return
+	if streaky:
+		_add_streak(k)
 	var mult := standoff_mult(pos)
-	var gain := int(round(k * mult * stat("rp") * rp_event))
+	var gain := int(round(k * mult * stat("rp") * rp_event * streak_mult()))
 	kills += k
 	sortie_kills += k
 	if stat("add_heal") > 0.0:
@@ -2611,9 +3254,24 @@ func add_kills(k: int, pos: Vector3, popup := true) -> void:
 		var text := "+%d" % k
 		if mult >= 1.15:
 			text += "  x%.1f" % mult
-		popups.append({"pos": pos + Vector3(0, 4, 0), "text": text, "t": real_t, "big": k >= 25})
+		popups.append({"pos": pos + Vector3(0, 4, 0), "text": text, "t": real_t, "big": k >= 25, "k": k})
 		if popups.size() > 40:
 			popups.pop_front()
+
+
+## A system has levelled up: say so, and at level 3 clear the next rung of its ladder.
+var mastery_note: Dictionary = {}
+func on_mastery(w: Dictionary, lvl: int) -> void:
+	_feed("%s  LEVEL %d  //  %s" % [String(w["short"]), lvl, String(arsenal.LEVEL_PERK[lvl - 1])])
+	mastery_note = {"id": String(w["id"]), "lvl": lvl, "t": real_t}
+	sfx.play("lock", -6.0, 1.0 + lvl * 0.08)
+	if lvl == arsenal.QUAL_LEVEL:
+		sfx.play("buy", -4.0, 1.2, 0.15)
+		var nx: Dictionary = arsenal.next_of(w)
+		if not nx.is_empty() and not nx["owned"]:
+			radio("OVERWATCH", "You're qualified on the %s. The %s is cleared for requisition." % [String(w["short"]), String(nx["name"])])
+	if not autotest:
+		save_pilot()
 
 
 func _feed(text: String) -> void:
@@ -2629,6 +3287,7 @@ func on_impact(pos: Vector3, w: Dictionary, k: int, from_a10: bool) -> void:
 		if mode == "cas":
 			cas.on_player_impact(pos, k)
 	if k > 0:
+		arsenal.credit(w, k, from_a10)
 		var gun: bool = w["kind"] in ["rotary", "auto"] or w["id"] == "skeet"
 		add_kills(k, pos, k >= 5 or not gun)
 		# support assets share the flag; only the Hog's own 30 mm counts as a gun-run kill
@@ -2638,6 +3297,14 @@ func on_impact(pos: Vector3, w: Dictionary, k: int, from_a10: bool) -> void:
 			_feed("%s  +%d  @ %.1f KM" % [who, k, Vector2(pos.x, pos.z).length() / 1000.0])
 		if hawg:
 			a10_kills += k
+		blast_callout(k)
+		if not from_a10:
+			# the hit marker on the reticle, and a tick you can hear over the guns
+			hit_k = k if real_t - hit_t > 0.2 else maxi(hit_k, k)
+			hit_t = real_t
+			if hit_snd_cd <= 0.0:
+				hit_snd_cd = 0.11
+				sfx.play("switch", -15.0 + minf(k, 20) * 0.25, 1.7 + minf(streak_tier, 6) * 0.06 + randf_range(-0.04, 0.04))
 		if k >= 40 and praise_cd <= 0.0:
 			radio("FCO", ["Good hits, good hits!", "That's a lot of bodies.", "Splash. Whole pack just evaporated.", "Direct hit. Nothing moving there now."].pick_random())
 			praise_cd = 12.0
@@ -2655,6 +3322,12 @@ func on_impact(pos: Vector3, w: Dictionary, k: int, from_a10: bool) -> void:
 		add_heat_source(pos + Vector3.UP * 2.0, float(w["r_frag"]) * 0.45, clampf(float(w["r_frag"]) / 6.0, 3.0, 14.0))
 	if float(w["r_frag"]) >= 9.0:
 		scorch(pos, float(w["r_frag"]) * 0.75, clampf(0.3 + float(w["r_frag"]) / 120.0, 0.3, 0.95))
+		blast_light(pos, clampf(float(w["r_frag"]) / 14.0, 0.7, 6.0), clampf(0.3 + float(w["r_frag"]) / 60.0, 0.35, 1.8))
+	# a blast in the sensor's view jolts the picture: the turret rings and the zoom punches in
+	if float(w["r_frag"]) >= 12.0 and mode != "cas" and cam.is_position_in_frustum(pos):
+		var near := clampf(1.0 - cam.unproject_position(pos).distance_to(get_viewport().get_visible_rect().size * 0.5) / (get_viewport().get_visible_rect().size.y * 0.8), 0.2, 1.0)
+		kick(clampf(float(w["r_frag"]) / 500.0, 0.02, 0.16) * (fov / 9.0) * near)
+		punch = maxf(punch, clampf(float(w["r_frag"]) / 90.0, 0.12, 1.0) * near)
 	# a big blast in the sensor's view blooms the detector and kicks the AGC
 	if float(w["r_frag"]) >= 18.0 and cam.is_position_in_frustum(pos):
 		var bloom := clampf(0.2 + 0.25 * 9.0 / fov * sqrt(float(w["r_frag"]) / 28.0), 0.2, 0.9)
@@ -2674,6 +3347,7 @@ func on_nuke(pos: Vector3, w: Dictionary) -> void:
 	if not neutron:
 		scorch(pos, float(w["r_frag"]) * 0.6, 0.5)
 	whiteout = clampf(sc * 1.3, 0.55, 1.0)
+	blast_light(pos + Vector3.UP * 60.0 * sc, 6.0, 9.0)
 	hud.glitch = 3.5 * maxf(sc, 0.5)
 	flash = 1.0
 	var r := Vector2(pos.x, pos.z).length()
@@ -2742,6 +3416,16 @@ func _process(delta: float) -> void:
 		if state == State.PLAYING:
 			radio("PILOT", "Contact at the wall, dropping time compression.", true)
 	var dt := 0.0 if state in [State.PAUSED, State.ARMORY, State.PERK] else delta * time_scale
+	if state == State.ARMORY and prep and unlock_card.is_empty():
+		# the prep clock runs in the armory too, and the racks keep refilling while you shop
+		intermission -= delta
+		arsenal.prep_restock(delta)
+		if intermission <= 0.0:
+			_end_prep()
+	_update_feel(delta)
+	if slowmo > 0.0 and state == State.PLAYING:
+		# the moment after a colossal hit hangs for a beat, then snaps back
+		dt *= lerpf(1.0, 0.22, smoothstep(0.0, 0.25, slowmo) * smoothstep(0.7, 0.6, slowmo))
 	if state == State.OVER:
 		over_t += delta
 	if state == State.PLAYING and not tac_open and not autotest:
@@ -2765,13 +3449,14 @@ func _process(delta: float) -> void:
 		_update_waves(dt)
 		_update_integrity(dt)
 		_boss_events()
+		threats.update(dt)
 		_update_event(dt)
 		_farm_tick()
 		defences.update(dt)
 		ops.update(dt)
 		missions.update(dt)
 		_tutorial(delta)
-	if state == State.TITLE or state == State.LOADOUT:
+	if state in [State.TITLE, State.LOADOUT, State.VEHICLE, State.DIFFICULTY]:
 		# attract mode: drift the sensor slowly along an avenue
 		track = track.lerp(attract + Vector3(sin(real_t * 0.05) * 120.0, 0.0, 30.0 * sin(real_t * 0.07)), 1.0 - exp(-delta * 0.3))
 	if shock_at > 0.0 and t >= shock_at:
@@ -2804,7 +3489,7 @@ func _process(delta: float) -> void:
 			var g: Dictionary = next_goal()
 			if not g.is_empty() and String(g["id"]) != goal_called and rp >= int(g["price"]) and arsenal.unlocked(g):
 				goal_called = String(g["id"])
-				radio("CREW CHIEF", "Requisition just came through for the %s. Say the word and it's aboard. [%s]" % [String(g["name"]), key_name("armory")], true)
+				radio("CREW CHIEF", "Requisition just came through for the %s. It's yours when this wave is down." % String(g["name"]), true)
 		# a refuge under pressure starts to burn
 		refuge_fire_t -= dt
 		if integrity < 60.0 and refuge_fire_t <= 0.0:
@@ -3185,6 +3870,63 @@ func _autotest_setup() -> void:
 		# guns and directed energy only
 		aq = aq.slice(0, 23)
 		aq.append(["quit"])
+	elif "--feel" in OS.get_cmdline_user_args():
+		# the strains, the new bosses and the kill feedback: a mixed crowd under the sensor, guns
+		# into it, a 105, both bosses, then a JDAM on the lot
+		var P := Vector3(300, 0, 0)
+		var Q := P + Vector3(60, 0, -40)
+		aq = [["clock", 6.0], ["aim", Q, 1.6], ["wait", 1.0], ["boss", "charger"], ["boss", "carrier"], ["strain", Q, 120], ["wait", 0.45], ["shot", "feel_rising"], ["wait", 1.6], ["shot", "feel_close"],
+			["tv"], ["wait", 1.0], ["shot", "feel_close_tv"],
+			["detonate", Q + Vector3(0, 0, 6), "bofors"], ["wait", 0.3], ["shot", "feel_fall_a"], ["wait", 0.25], ["shot", "feel_fall_b"], ["tv"],
+			["aim", P, 3.0], ["wait", 0.5], ["strain", P, 260], ["wait", 2.5], ["shot", "feel_crowd"],
+			["tv"], ["wait", 0.6], ["shot", "feel_crowd_tv"], ["tv"], ["wait", 0.3],
+			["load", ["gau8", "m102", "jdam"]],
+			["sel", "gau8"], ["hold", 1.6], ["shot", "feel_guns"], ["wait", 0.4], ["shot", "feel_chain"],
+			["strain", P, 260], ["aim", P, 6.0], ["wait", 1.5],
+			["sel", "m102"], ["hold", 0.2], ["wait", 3.6], ["shot", "feel_105a"], ["wait", 0.25], ["shot", "feel_105b"], ["wait", 0.5], ["shot", "feel_105c"],
+			["strain", P, 400], ["boss", "charger"], ["boss", "carrier"], ["wait", 2.0], ["shot", "feel_bosses"],
+			["detonate", P, "jdam"], ["wait", 0.12], ["shot", "feel_jdam_a"], ["wait", 0.5], ["shot", "feel_jdam_b"], ["wait", 2.0], ["shot", "feel_jdam_c"],
+			["clock", 16.0], ["tv"], ["strain", P + Vector3(0, 0, 60), 200], ["wait", 2.0], ["detonate", P + Vector3(0, 0, 60), "m102"], ["wait", 0.1], ["shot", "feel_night_tv"],
+			["quit"]]
+	elif "--boom" in OS.get_cmdline_user_args():
+		# explosions on their own: a 40 mm, a 105 and a JDAM side by side, on the TV at noon and on the IR
+		var P := Vector3(300, 0, 0)
+		var A := P + Vector3(-45, 0, 30)
+		var B := P + Vector3(0, 0, -10)
+		var C := P + Vector3(70, 0, -30)
+		aq = [["clock", 6.0], ["tv"], ["aim", P, 6.5], ["wait", 1.5]]
+		for pass_n in 2:
+			var tag := "tv" if pass_n == 0 else "ir"
+			aq.append_array([["detonate", A, "bofors"], ["detonate", B, "m102"], ["detonate", C, "jdam"],
+				["wait", 0.12], ["shot", "boom_%s_a" % tag], ["wait", 0.4], ["shot", "boom_%s_b" % tag],
+				["wait", 1.0], ["shot", "boom_%s_c" % tag], ["wait", 3.0], ["shot", "boom_%s_d" % tag],
+				["wait", 6.0], ["shot", "boom_%s_e" % tag], ["tv"], ["wait", 0.5]])
+		aq.append(["quit"])
+	elif "--loop" in OS.get_cmdline_user_args():
+		# the whole gameplay loop from a fresh career: aircraft, difficulty, loadout, a wave with the
+		# armory locked, the perk, the prep and its forecast, a boss wave, then every event in turn
+		aq = [["fresh"], ["screen", State.VEHICLE], ["wait", 0.4], ["shot", "loop_01_vehicle"],
+			["pick", 2], ["wait", 0.3], ["shot", "loop_02_vehicle_b52"], ["act", "pick:go"], ["say"], ["wait", 0.3], ["shot", "loop_03_difficulty"],
+			["pick", 2], ["act", "pick:go"], ["wait", 0.3], ["shot", "loop_04_loadout"], ["say"], ["act", "launch"], ["wait", 5.0], ["say"], ["shot", "loop_05_wave1"],
+			["do", "armory"], ["wait", 0.5], ["shot", "loop_06_locked"],
+			["wipe"], ["wait", 0.6], ["shot", "loop_07_perks"], ["take", 0], ["wait", 0.5], ["say"], ["shot", "loop_08_prep_armory"],
+			["act", "deploy"], ["wait", 0.5], ["shot", "loop_09_prep_flying"], ["do", "armory"], ["wait", 0.3], ["say"], ["act", "start_wave"], ["wait", 4.0], ["say"], ["shot", "loop_10_wave2"],
+			["wipe"], ["wait", 0.6], ["take", 0], ["wait", 0.5], ["shot", "loop_11_prep_boss_next"], ["act", "start_wave"], ["wait", 4.0], ["say"], ["shot", "loop_12_boss_wave"]]
+		for e in Campaign.EVENTS:
+			aq.append_array([["endevent"], ["event", String(e["id"])], ["wait", 0.25], ["say"]])
+		aq.append_array([["shot", "loop_13_events"], ["endevent"], ["quit"]])
+	elif "--look" in OS.get_cmdline_user_args():
+		# the picture itself: both sensors wide, mid and close, at noon, with the sun low, and at night
+		var P := Vector3(300, 0, 0)
+		aq = [["clock", 6.0], ["tv"], ["aim", P, 14.0], ["wait", 1.5], ["shot", "look_tv_wide"],
+			["aim", P, 5.0], ["wait", 0.8], ["shot", "look_tv_mid"],
+			["aim", Vector3.ZERO, 6.0], ["wait", 0.8], ["shot", "look_tv_refuge"],
+			["clock", 1.3], ["aim", P, 8.0], ["wait", 1.5], ["shot", "look_tv_low_sun"],
+			["strain", P, 200], ["aim", P, 2.0], ["wait", 1.5], ["shot", "look_tv_near"],
+			["tv"], ["wait", 0.5], ["shot", "look_ir_near"],
+			["aim", P, 8.0], ["wait", 0.8], ["shot", "look_ir_mid"],
+			["clock", 16.0], ["wait", 1.0], ["shot", "look_ir_night"],
+			["tv"], ["wait", 0.6], ["shot", "look_tv_night"], ["quit"]]
 	elif "--cas" in OS.get_cmdline_user_args():
 		# fly in, use every store, an automatic approach to the FARP, rearm, take off, then fly into the ground
 		aq = [["wait", 2.0], ["shot", "cas_start"],
@@ -3210,6 +3952,59 @@ func _autotest_setup() -> void:
 			["dc_hit"], ["wait", 1.0], ["shot", "m_dc_done"], ["mission_end"], ["wait", 1.0],
 			["mission", "medevac"], ["wait", 12.0], ["aim_obj"], ["wait", 2.0], ["shot", "m_medevac"], ["mission_end"],
 			["evac"], ["wait", 12.0], ["aim", Vector3.ZERO, 20.0], ["wait", 2.0], ["shot", "m_evac"], ["won"], ["wait", 3.0], ["shot", "m_won"], ["quit"]]
+	elif "--sigs" in OS.get_cmdline_user_args():
+		# every signature mechanic fired into a crowd, one system after another
+		var ids := ["m2", "gau19", "m134", "m197", "gau12", "vulcan", "gau8", "gsh630", "bofors", "bushmaster", "l70", "m102",
+			"hydra", "apkws", "griffin", "hellfire", "jagm", "sdb", "gbu12", "jdam"]
+		aq = [["load", ids.slice(0, 10)], ["aim", Vector3(-300, 0, 0), 12.0]]
+		for i in ids.size():
+			if i == 10:
+				aq.append(["load", ids.slice(10)])
+			aq.append_array([["sel", ids[i]], ["hold", 2.5], ["wait", 6.0 if i >= 12 else 3.5]])
+			if ids[i] in ["m102", "griffin", "jdam", "hydra"]:
+				aq.append(["shot", "sig_" + ids[i]])
+		aq.append(["quit"])
+	elif "--dodge" in OS.get_cmdline_user_args():
+		# a Hurler and nothing else: fly steady through the first throw, then change speed or height after each one
+		aq = [["aim", Vector3(-300, 0, 0), 12.0], ["stalker", "hurler", Vector3(300, 0, -300)], ["wait", 16.0],
+			["fly", 95.0, 1150.0], ["wait", 7.0], ["fly", 95.0, 1350.0], ["wait", 7.0], ["fly", 65.0, 1350.0], ["wait", 7.0], ["fly", 65.0, 1100.0], ["wait", 7.0], ["fly", 90.0, 1100.0], ["wait", 12.0], ["quit"]]
+	elif "--threats" in OS.get_cmdline_user_args():
+		# the four that hold out at range: a Bulwark 40 m off the crosshair, an Ashmaw beside the napalm,
+		# a Hurler throwing at a steady orbit, then a Screamer on the crosshair
+		aq = [["aim", Vector3(-300, 0, 0), 12.0], ["load", ["m102", "gau8", "napalm", "jdam"]],
+			["stalker", "bulwark", Vector3(40, 0, 0)], ["stalker", "hurler", Vector3(300, 0, -300)], ["stalker", "ashmaw", Vector3(-160, 0, -200)],
+			["wait", 2.0], ["shot", "th_spawn"], ["sel", "m102"], ["hold", 9.0], ["wait", 4.0], ["shot", "th_dome"],
+			["sel", "gau8"], ["hold", 4.0], ["shot", "th_dome2"], ["aim", Vector3(-460, 0, -200), 12.0], ["sel", "napalm"], ["hold", 2.5], ["wait", 9.0], ["shot", "th_ash"],
+			["wait", 6.0], ["shot", "th_glob"], ["aim", Vector3(-300, 0, 300), 12.0], ["stalker", "screamer", Vector3(0, 0, 0)], ["wait", 3.0], ["sel", "gau8"], ["hold", 4.0], ["shot", "th_scream"],
+			["wait", 25.0], ["shot", "th_end"], ["quit"]]
+	elif "--sigs2" in OS.get_cmdline_user_args():
+		# the other 51 signatures and the seven new systems, one after another into a crowd
+		var ids2 := ["mk19", "metal", "smart", "ricochet", "scatter", "ripsaw", "flame", "lasermg", "thumper", "tesla",
+			"auric", "chrono", "graviton", "godgun", "atomic", "ntw", "amos", "pgk", "beehive", "wp105",
+			"plasma", "micro", "switchblade", "tomahawk", "stormbreaker", "lazydog", "napalm", "thermite", "gator", "cbu",
+			"daisy", "moab", "a10", "arty", "cas", "apache", "himars", "wingman", "tos", "b52",
+			"ahel", "hpm", "rail", "glocke", "thor", "sol", "singularity", "lrhw", "davy", "mop",
+			"constellation", "neutron", "nuke", "cow", "piano", "boulder", "titan", "moon"]
+		var shots2 := {"metal": 0.6, "flame": 2.0, "thumper": 2.2, "chrono": 1.6, "graviton": 2.0, "atomic": 2.0, "amos": 5.5, "plasma": 5.6,
+			"tomahawk": 30.0, "moab": 9.5, "singularity": 3.0, "davy": 6.0, "neutron": 12.0, "nuke": 12.0, "hpm": 2.0, "thor": 9.0}
+		aq = [["aim", Vector3(-300, 0, 0), 12.0]]
+		for i in ids2.size():
+			if i % 10 == 0:
+				aq.append(["load", ids2.slice(i, i + 10)])
+			var id2: String = ids2[i]
+			var hold := 3.2 if id2 in ["davy", "neutron", "nuke", "moon"] else 2.2
+			aq.append_array([["sel", id2], ["hold", hold]])
+			if shots2.has(id2):
+				aq.append_array([["wait", float(shots2[id2])], ["shot", "s2_" + id2], ["wait", 1.5]])
+			else:
+				aq.append(["wait", 2.5])
+		aq.append_array([["wait", 14.0], ["shot", "s2_end"], ["armory", 1], ["wait", 0.5], ["shot", "s2_armory"], ["quit"]])
+	elif "--mastery" in OS.get_cmdline_user_args():
+		# the unlock gate: the minigun stays locked until the GAU-19 has its kills
+		aq = [["gate"], ["buy", "m134"], ["expect_owned", "m134", false], ["armory", 0], ["wait", 0.5], ["shot", "mastery_locked"],
+			["xp", "gau19", 60], ["buy", "m134"], ["expect_owned", "m134", false], ["xp", "gau19", 40], ["wait", 0.5], ["shot", "mastery_qualified"],
+			["buy", "m134"], ["expect_owned", "m134", true], ["wait", 1.5], ["shot", "mastery_card"], ["dismiss"], ["xp", "m134", 150], ["wait", 0.3], ["shot", "mastery_rows"],
+			["armory_close"], ["load", ["gau19", "m134", "m197", "m102"]], ["aim", Vector3(-300, 0, 0), 30.0], ["sel", "gau19"], ["hold", 3.0], ["wait", 3.5], ["shot", "mastery_hud"], ["quit"]]
 	elif "--armory" in OS.get_cmdline_user_args():
 		# the purchase ceremony, and a carpet of sub-munitions on the ordnance panel
 		aq = [["load", ["b52", "gau8"]], ["aim", Vector3(-300, 0, 0), 30.0], ["sel", "b52"], ["hold", 0.2],
@@ -3325,6 +4120,19 @@ func _autotest_trigger() -> bool:
 						kind = 2
 						sp = randf_range(0.5, 0.7)
 					horde.spawn(cp.x + o.x, cp.z + o.y, sp, kind, randf_range(arrive.x, arrive.y))
+			"strain":
+				# a crowd salted with volatiles and husks
+				var sp0: Vector3 = a[1]
+				for k in int(a[2]):
+					var so := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * 24.0
+					var sk := 0
+					var sv := randf_range(0.9, 1.3)
+					if k % 6 == 0:
+						sk = Horde.VOLATILE
+					elif k % 5 == 1:
+						sk = Horde.HUSK
+						sv = randf_range(1.7, 2.2)
+					horde.spawn(sp0.x + so.x, sp0.z + so.y, sv, sk, randf_range(arrive.x, arrive.y))
 			"detonate":
 				arsenal._impact(a[1], arsenal.by_id(String(a[2])), false)
 			"napalm":
@@ -3358,17 +4166,38 @@ func _autotest_trigger() -> bool:
 			"armory":
 				open_armory(false)
 				armory_tab = a[1]
+			"armory_close":
+				close_armory()
 			"perks":
 				offer_perks()
 			"boss":
 				for d in horde.BOSSES:
 					if d["id"] == a[1]:
 						spawn_boss(d, Vector3(track.x, 0.0, track.z) + Vector3(randf_range(-30, 30), 0.0, randf_range(-30, 30)))
+			"fly":
+				# throttle and altitude, as the pilot would set them
+				cmd_speed = a[1]
+				cmd_alt = a[2]
+			"stalker":
+				for d in horde.STALKERS:
+					if d["id"] == a[1]:
+						threats.spawn(d, Vector3(track.x, 0.0, track.z) + (a[2] as Vector3))
 			"take":
 				take_perk(int(a[1]))
 			"buy":
 				arsenal.by_id(String(a[1]))["owned"] = false
 				buy(String(a[1]))
+			"gate":
+				# mastery test: start from a fresh career with the unlock gate enforced
+				arsenal.gate_test = true
+				arsenal.mastery = {}
+				for w in arsenal.weapons:
+					w["owned"] = w["id"] in ["m2", "gau19"]
+			"xp":
+				arsenal.credit_id(String(a[1]), int(a[2]))
+			"expect_owned":
+				var got: bool = arsenal.by_id(String(a[1]))["owned"]
+				print("MASTERY %s: %s owned=%s (want %s)" % ["PASS" if got == bool(a[2]) else "FAIL", String(a[1]), got, a[2]])
 			"dismiss":
 				unlock_card = {}
 			"mission":
@@ -3457,6 +4286,37 @@ func _autotest_trigger() -> bool:
 				prof_horde = 0
 				prof_arsenal = 0
 				prof_frames = 0
+			"fresh":
+				rp = 3000
+				for w in arsenal.weapons:
+					w["owned"] = w["id"] in ["m2", "gau19", "m134", "bofors"]
+				arsenal.loadout = ["m2", "gau19", "m134", "bofors"]
+				loadouts = {}
+				wave = 0
+				wave_active = false
+				intermission = 9999.0
+			"screen":
+				state = a[1]
+			"pick":
+				if state == State.VEHICLE:
+					sel_vehicle = int(a[1])
+				else:
+					sel_diff = int(a[1])
+			"act":
+				menu_action(String(a[1]))
+			"do":
+				_do_action(String(a[1]))
+			"endevent":
+				if wave_event != "":
+					_end_event()
+			"wipe":
+				# the wave, gone: nothing left to spawn and nothing left standing
+				to_spawn = 0
+				boss_queue.clear()
+				for i in int(horde.high):
+					horde._remove(i)
+			"say":
+				print("LOOP state=%d wave=%d active=%s prep=%s inter=%.0f event=%s next=%s veh=%s diff=%s slots=%d loadout=%s issued=%s to_spawn=%d bosses=%d rp=%d env=%.0f-%.0f rp_stat=%.2f" % [state, wave, wave_active, prep, intermission, wave_event, next_event, String(vehicle["id"]), String(difficulty["id"]), arsenal.slots(), str(arsenal.loadout), str(issued), to_spawn, boss_queue.size(), rp, ALT_MIN, ALT_MAX, stat("rp")])
 			"quit":
 				save_pilot()
 				print("AUTOTEST done kills=%d alive=%d integrity=%.0f state=%d clearance=%d owned=%d" % [kills, horde.alive_count, integrity, state, clearance(), arsenal.owned().size()])

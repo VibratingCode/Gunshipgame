@@ -82,6 +82,13 @@ vec3 tv_city_farm(vec2 p) {
 	// in town: worn concrete lots, kerbs and scrubby verges
 	vec3 town = mix(vec3(0.46, 0.45, 0.42), vec3(0.4, 0.44, 0.3), smoothstep(0.45, 0.7, fbm(p * 0.01)));
 	town *= 0.9 + 0.2 * vnoise(p * 0.3);
+	// paving slabs in the lots, weeds coming up through them, worn bare tracks
+	float slab = hash12(floor(p / 3.0));
+	float paved = 1.0 - smoothstep(0.45, 0.7, fbm(p * 0.01));
+	town *= 1.0 + (slab - 0.5) * 0.12 * paved;
+	town *= 1.0 - 0.1 * paved * clamp(step(0.955, fract(p.x / 3.0)) + step(0.955, fract(p.y / 3.0)), 0.0, 1.0);
+	town = mix(town, vec3(0.3, 0.4, 0.2), smoothstep(0.62, 0.8, vnoise(p * 1.3)) * 0.35);
+	town = mix(town, vec3(0.5, 0.45, 0.36), smoothstep(0.72, 0.9, vnoise(p * 0.07 + 91.0)) * 0.5 * (1.0 - paved));
 	// outside it a patchwork of fields: wheat, green crops, ploughed earth, pasture
 	vec2 cell = floor(p / 160.0);
 	float ch = hash12(cell);
@@ -129,9 +136,24 @@ vec3 tv_water(vec2 p, float dist) {
 	float rip = vnoise(vec2(p.x * 0.05 + sim_time * 0.4, p.y * 0.22));
 	vec3 c = kind == 3 ? vec3(0.22, 0.3, 0.24) : vec3(0.1, 0.26, 0.36);
 	c *= 0.85 + 0.3 * rip;
-	// sun glint off the chop
-	c += vec3(0.25) * pow(rip, 8.0);
+	// deeper and darker away from the bank; wind lanes streak the surface
+	c *= 0.82 + 0.25 * vnoise(p * 0.004 + 17.0);
+	c *= 1.0 + 0.1 * (vnoise(vec2(p.x * 0.012 + p.y * 0.004, p.y * 0.0015 + sim_time * 0.01)) - 0.5);
 	return c;
+}
+
+// the water's surface, chopped by the wind: which way each wavelet faces
+vec3 wave_normal(vec2 p) {
+	// a sum of wave trains crossing each other (smooth, so no facets), finest ones for the glitter
+	vec2 g = vec2(0.0);
+	for (int i = 0; i < 6; i++) {
+		float fi = float(i);
+		float ang = 0.6 + fi * 1.13;
+		vec2 k = vec2(cos(ang), sin(ang)) * (0.16 + fi * 0.19);
+		float ph = dot(p, k) + sim_time * (0.9 + fi * 0.35) + fi * 1.7;
+		g += k * cos(ph) * (0.22 / (1.0 + fi * 0.55));
+	}
+	return normalize(vec3(-g.x, 1.0, -g.y));
 }
 
 void fragment() {
@@ -170,6 +192,23 @@ void fragment() {
 			alb = mix(alb, ash, sc * 0.9);
 			h += 0.012 * sc;
 		}
+		if (color_mode < 0.5) {
+			// thermal shadows: ground a building keeps the sun off never warms up, and stays
+			// cooler well into the night (by day it's the sun now, by night where it was all afternoon)
+			vec3 td = night > 0.5 ? normalize(vec3(-0.5, 0.5, 0.7)) : normalize(sun_dir);
+			h -= (1.0 - shade_from(wpos, vec3(0.0, 1.0, 0.0), td)) * mix(0.034, 0.02, night);
+		}
 	}
 	ALBEDO = sensor_out_at(h, alb, vec3(0.0, 1.0, 0.0), length(VERTEX), wpos);
+	if (wm > 0.5 && color_mode > 0.5) {
+		// water gives back the sky, more of it the flatter you look across it, and the sun in
+		// a broken path of glitter
+		float dist = length(VERTEX);
+		vec3 view = normalize(CAMERA_POSITION_WORLD - wpos);
+		vec3 wn = wave_normal(p);
+		float fres = 0.04 + 0.96 * pow(1.0 - max(dot(view, wn), 0.0), 5.0);
+		float clear = 1.0 - tv_haze(dist);
+		ALBEDO = mix(ALBEDO, srgb_lin(sky_col * 1.05), fres * 0.8 * clear);
+		ALBEDO += sun_glint(wpos, wn, view, 180.0) * 1.6 * clear;
+	}
 }

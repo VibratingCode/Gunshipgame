@@ -89,3 +89,19 @@ scorch_map={
 "type": "sampler2D",
 "value": ""
 }
+blast_a={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+height_map={
+"type": "sampler2D",
+"value": ""
+}
+shadow_k={
+"type": "float",
+"value": 1.0
+}
+blast_b={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}

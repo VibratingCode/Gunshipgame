@@ -205,8 +205,8 @@ func build(parent: Node3D, id: String) -> Dictionary:
 		var tree := SphereMesh.new()
 		tree.radius = 1.0
 		tree.height = 2.0
-		tree.radial_segments = 7
-		tree.rings = 3
+		tree.radial_segments = 12
+		tree.rings = 6
 		_static_multimesh(tree, tree_xf, "res://shaders/tree.gdshader")
 	if not trunk_xf.is_empty():
 		_static_multimesh(MeshKit.trunk(), trunk_xf, "res://shaders/world.gdshader")

@@ -13,6 +13,11 @@ varying float vheat;
 varying vec2 vuv;
 varying float vkind;
 varying float vk;
+varying float vseed;
+// which way the sun is, across the face of the particle (for shading smoke)
+varying vec2 vlight;
+// the particle's size now, in metres
+varying float vsize;
 
 void vertex() {
 	vec3 p0 = MODEL_MATRIX[3].xyz;
@@ -26,6 +31,7 @@ void vertex() {
 	float dr = max(m1.y, 0.0001);
 	float f = (1.0 - exp(-dr * age)) / dr;
 	vec3 pos = p0 + v0 * f + vec3(0.0, -4.9 * m1.x * age * age, 0.0);
+	float airborne = step(0.1, pos.y);
 	pos.y = max(pos.y, 0.1);
 	float kk = clamp(k, 0.0, 1.0);
 	float sz = mix(INSTANCE_CUSTOM.z, INSTANCE_CUSTOM.w, 1.0 - (1.0 - kk) * (1.0 - kk)) * alive;
@@ -37,6 +43,15 @@ void vertex() {
 	vec3 w;
 	if (kind > 3.5) {
 		w = pos + vec3(VERTEX.x, 0.0, VERTEX.y) * sz;
+	} else if (kind > 2.5) {
+		// sparks and debris streak along the way they're flying, like a long exposure
+		vec3 vel = v0 * exp(-dr * age) + vec3(0.0, -9.8 * m1.x * age, 0.0);
+		vec3 vv = (VIEW_MATRIX * vec4(vel, 0.0)).xyz;
+		float spd = length(vv.xy);
+		vec2 dir = spd > 0.001 ? vv.xy / spd : vec2(0.0, 1.0);
+		float len = 1.0 + min(spd * 0.028 / max(sz, 0.05), 10.0) * airborne;
+		vec2 o = dir * VERTEX.y * len + vec2(-dir.y, dir.x) * VERTEX.x;
+		w = pos + (INV_VIEW_MATRIX[0].xyz * o.x + INV_VIEW_MATRIX[1].xyz * o.y) * sz;
 	} else {
 		vec3 right = INV_VIEW_MATRIX[0].xyz;
 		vec3 up = INV_VIEW_MATRIX[1].xyz;
@@ -46,6 +61,10 @@ void vertex() {
 	vuv = VERTEX.xy + 0.5;
 	vkind = kind;
 	vk = kk;
+	vseed = m2.y;
+	vsize = sz;
+	vec2 sl = (VIEW_MATRIX * vec4(normalize(sun_dir), 0.0)).xy;
+	vlight = vec2(sl.x * ca + sl.y * sa, -sl.x * sa + sl.y * ca);
 
 	float h = m1.z;
 	if (kind < 0.5) {

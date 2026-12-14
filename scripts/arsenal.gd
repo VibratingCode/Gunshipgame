@@ -33,6 +33,8 @@ const TNT_KG := {
 	"daisy": 6800.0, "moab": 11000.0, "mk82": 120.0, "gbu38": 120.0,
 	# fire support
 	"arty": 7.0, "gmlrs": 30.0,
+	# second expansion
+	"mk19": 0.01, "metal": 0.01, "amos": 2.0, "tlamlet": 0.1,
 	# kinetic: impact energy as TNT
 	"lazydog": 0.002,     # 0.2 kg dart at 300 m/s
 	"rail": 11.0,         # 10 kg slug at 3 km/s, 45 MJ
@@ -60,6 +62,7 @@ func tnt_of(w: Dictionary) -> float:
 const FUZES := {
 	"bofors": ["IMPACT", "AIRBURST"], "bushmaster": ["AIRBURST", "IMPACT"], "l70": ["IMPACT", "AIRBURST", "DELAY"],
 	"m102": ["IMPACT", "AIRBURST", "DELAY"], "pgk": ["IMPACT", "AIRBURST", "DELAY"], "wp105": ["IMPACT", "AIRBURST"],
+	"amos": ["IMPACT", "AIRBURST", "DELAY"],
 	"hydra": ["IMPACT", "AIRBURST"], "apkws": ["IMPACT", "AIRBURST"], "griffin": ["IMPACT", "AIRBURST", "DELAY"],
 	"hellfire": ["IMPACT", "DELAY"], "jagm": ["IMPACT", "AIRBURST", "DELAY"], "tomahawk": ["IMPACT", "AIRBURST", "DELAY"],
 	"sdb": ["IMPACT", "AIRBURST", "DELAY"], "gbu12": ["IMPACT", "AIRBURST", "DELAY"], "stormbreaker": ["IMPACT", "AIRBURST", "DELAY"],
@@ -113,11 +116,13 @@ const TIER_RP :=[0, 1500, 4000, 9000, 16000, 26000, 40000, 60000]
 # You can only buy a rung once you own the one below it. [id, price]; rung 0 of GUNS is free.
 const LADDERS := [
 	# GUNS
-	[["m2", 0], ["gau19", 0], ["m134", 400], ["m197", 900], ["gau12", 1600], ["vulcan", 2600], ["gau8", 4200],
-		["gsh630", 6500], ["smart", 9000], ["ricochet", 12000], ["scatter", 16000], ["ripsaw", 21000], ["lasermg", 27000],
-		["tesla", 34000], ["auric", 42000], ["chrono", 52000], ["graviton", 64000], ["godgun", 80000], ["atomic", 100000]],
+	[["m2", 0], ["gau19", 0], ["m134", 400], ["mk19", 650], ["m197", 900], ["gau12", 1600], ["vulcan", 2600], ["gau8", 4200],
+		["gsh630", 6500], ["metal", 7800], ["smart", 9000], ["ricochet", 12000], ["scatter", 16000], ["ripsaw", 21000], ["flame", 24000],
+		["lasermg", 27000], ["thumper", 30500], ["tesla", 34000], ["auric", 42000], ["chrono", 52000], ["graviton", 64000], ["godgun", 80000],
+		["atomic", 100000]],
 	# CANNONS
-	[["bofors", 500], ["bushmaster", 1200], ["l70", 2400], ["m102", 4000], ["pgk", 6500], ["beehive", 10000], ["wp105", 15000]],
+	[["bofors", 500], ["ntw", 800], ["bushmaster", 1200], ["l70", 2400], ["m102", 4000], ["amos", 5200], ["pgk", 6500], ["beehive", 10000],
+		["wp105", 15000], ["plasma", 21000]],
 	# ROCKETS & MISSILES
 	[["hydra", 700], ["apkws", 1500], ["griffin", 2500], ["hellfire", 4000], ["jagm", 6500], ["micro", 10000], ["switchblade", 15000], ["tomahawk", 22000]],
 	# BOMBS
@@ -195,8 +200,15 @@ var mat_world: ShaderMaterial
 var mat_hot: ShaderMaterial
 var mat_bomb: ShaderMaterial
 var mat_beam: ShaderMaterial
-var missile_mesh: BoxMesh
-var drone_mesh: BoxMesh
+var missile_mesh: Mesh
+var rocket_mesh: Mesh
+var drone_mesh: Mesh
+var mat_case: ShaderMaterial
+var mat_glow: ShaderMaterial
+var mun_cache := {}
+# which model each bomb falls as (anything else is a plain low-drag bomb)
+const BOMB_SHAPE := {"sdb": "glide", "stormbreaker": "glide", "gbu12": "lgb", "moab": "heavy", "mop": "heavy", "daisy": "canister",
+	"lazydog": "canister", "gator": "canister", "cbu": "canister", "thermite": "canister", "napalm": "canister", "nuke": "nuke", "neutron": "nuke"}
 var beam_node: MeshInstance3D
 var sol_node: MeshInstance3D
 
@@ -559,6 +571,42 @@ func _ready() -> void:
 			"delay": 12.0, "r_kill": 1400.0, "r_frag": 2600.0, "dmg": 400.0, "fling": 70.0,
 			"max": 1, "interval": 30.0, "ff": 0.0, "ff_max": 95.0, "ff_range": 1500.0, "consent_t": 2.0, "air_lethal": 0.0,
 			"desc": "Not THE Moon. A moon. Twelve seconds after you designate, 300 m of rock arrives. Hold fire 2 s."}),
+		# ---------------------------------------------------------------- second expansion
+		_w({"id": "mk19", "name": "MK 19 GRENADE MACHINE GUN", "short": "MK19", "kind": "auto", "cat": 0,
+			"rate": 6.0, "mv": 240.0, "disp": 0.003, "r_kill": 3.6, "r_frag": 8.0, "dmg": 5.0, "fling": 9.0,
+			"max": 384, "reload": 7.0, "fx": 1, "tw": 0.16, "heat": 1.2, "streak": 0.05, "off": Vector3(2.4, -1.0, 5.0),
+			"ff": 0.8, "shot": "breech", "shot_vol": -9.0, "snd": "exp_med", "vol": -5.0, "snd_every": 2,
+			"desc": "Belt-fed 40 mm grenades, six a second, lobbed in slow on a high arc. Lead the crowd."}),
+		_w({"id": "metal", "name": "METAL STORM 36", "short": "STORM", "kind": "auto", "cat": 0,
+			"rate": 300.0, "burst": 36, "burst_t": 1.5, "mv": 1000.0, "disp": 0.0045, "r_kill": 2.2, "r_frag": 4.5, "dmg": 4.0, "fling": 5.0,
+			"max": 720, "reload": 8.0, "fx": 8, "tw": 0.05, "heat": 1.3, "streak": 0.02, "off": Vector3(2.4, -1.0, 6.0),
+			"ff": 0.12, "shot": "m2", "shot_vol": -9.0, "shot_every": 6, "snd": "exp_small", "vol": -9.0, "snd_every": 5,
+			"desc": "Thirty-six barrels of stacked 30 mm, fired electronically. A whole volley in a tenth of a second."}),
+		_w({"id": "flame", "name": "DRAGON FLAME PROJECTOR", "short": "FLAME", "kind": "auto", "cat": 0,
+			"rate": 12.0, "mv": 320.0, "disp": 0.0025, "r_kill": 3.2, "r_frag": 5.0, "dmg": 5.0, "fling": 2.0,
+			"max": 600, "reload": 8.0, "fx": 7, "tw": 0.3, "heat": 1.9, "streak": 0.09, "shape": 3.0, "off": Vector3(2.4, -1.4, 6.0),
+			"ff": 0.6, "shot": "rocket", "shot_vol": -16.0, "shot_every": 3,
+			"desc": "Slugs of burning gel, twelve a second. Whatever they land on keeps burning."}),
+		_w({"id": "thumper", "name": "THUMPER CONCUSSION CANNON", "short": "THUMP", "kind": "auto", "cat": 0,
+			"rate": 2.0, "mv": 340.0, "disp": 0.001, "r_kill": 5.0, "r_frag": 9.0, "dmg": 4.0, "fling": 16.0, "knock": 45.0,
+			"max": 120, "reload": 7.0, "fx": 15, "tw": 0.5, "heat": 1.3, "streak": 0.05, "shape": 2.0, "off": Vector3(2.4, -1.0, 4.0),
+			"ff": 0.3, "shot": "breech", "shot_vol": -2.0, "snd": "exp_med", "vol": 0.0,
+			"desc": "A wall of air. It kills little, but everything within 22 m goes back the way it came."}),
+		_w({"id": "ntw", "name": "NTW-20 ANTI-MATERIEL RIFLE", "short": "NTW", "kind": "cannon", "cat": 1,
+			"mv": 1400.0, "disp": 0.0002, "r_kill": 1.4, "r_frag": 2.2, "dmg": 45.0, "fling": 8.0,
+			"max": 60, "interval": 1.1, "fx": 8, "tw": 0.09, "heat": 1.6, "streak": 0.03, "shape": 0.0, "off": Vector3(2.4, -0.9, 3.0), "ff": 0.05,
+			"snd": "exp_small", "vol": -4.0, "snd_fire": "bofors", "fire_pitch": 0.72, "fire_vol": 2.0, "kick": 0.5,
+			"desc": "A 20 mm rifle on a pintle. One round a second, exactly where you put it. Made for the big ones."}),
+		_w({"id": "amos", "name": "AMOS 120MM TWIN MORTAR", "short": "AMOS", "kind": "cannon", "cat": 1, "mrsi": 4,
+			"mv": 420.0, "disp": 0.0, "r_kill": 9.0, "r_frag": 22.0, "dmg": 22.0, "fling": 18.0,
+			"max": 80, "interval": 6.0, "fx": 2, "tw": 0.35, "heat": 1.5, "streak": 0.05, "off": Vector3(2.6, -0.5, -9.0),
+			"ff": 5.0, "snd": "exp_large", "vol": 6.0,
+			"desc": "Twin breech-loading mortar. Four bombs up the tubes on four arcs, a 30 m pattern on the mark."}),
+		_w({"id": "plasma", "name": "HELIOS PLASMA LANCE", "short": "SUN", "kind": "cannon", "cat": 1,
+			"mv": 260.0, "disp": 0.0004, "r_kill": 18.0, "r_frag": 30.0, "dmg": 50.0, "fling": 6.0,
+			"max": 24, "interval": 4.0, "fx": 14, "tw": 1.1, "heat": 3.0, "streak": 0.12, "shape": 2.0, "off": Vector3(2.0, -1.0, 4.0),
+			"ff": 10.0, "snd": "exp_large", "vol": 8.0, "snd_fire": "railgun", "fire_pitch": 0.6, "fire_vol": 0.0, "kick": 0.9,
+			"desc": "A slow ball of contained plasma. Where it lands a dome of star stands on the ground and burns."}),
 	]
 	hidden = {
 		"skeet": _w({"id": "skeet", "kind": "sub", "r_kill": 4.0, "r_frag": 10.0, "dmg": 6.0, "fling": 10.0, "fx": 1, "ff": 2.0}),
@@ -567,6 +615,8 @@ func _ready() -> void:
 		"shell155": _w({"id": "shell155", "kind": "sub", "r_kill": 14.0, "r_frag": 32.0, "dmg": 35.0, "fling": 24.0, "fx": 2, "ff": 10.0, "snd": "exp_large", "vol": 10.0}),
 		"tos": _w({"id": "tos_rkt", "kind": "sub", "r_kill": 18.0, "r_frag": 38.0, "dmg": 40.0, "fling": 26.0, "fx": 11, "ff": 12.0, "snd": "exp_huge", "vol": 8.0, "snd_every": 3}),
 		"chain": _w({"id": "chain", "short": "CHAIN", "kind": "sub", "r_kill": 2.6, "r_frag": 5.5, "dmg": 3.0, "fling": 9.0, "fx": 8, "ff": 0.3, "snd": "exp_small", "vol": -8.0, "snd_every": 4}),
+		"volatile": _w({"id": "volatile", "short": "VOLATILE", "kind": "sub", "r_kill": 5.5, "r_frag": 11.0, "dmg": 5.0, "fling": 13.0, "fx": 1, "ff": 0.0,
+			"snd": "exp_med", "vol": -3.0, "snd_every": 2}),
 		"pellet": _w({"id": "pellet", "kind": "sub", "r_kill": 3.0, "r_frag": 5.0, "dmg": 3.0, "fling": 3.0, "fx": 13, "ff": 0.5}),
 		"mk82": _w({"id": "mk82", "short": "MK82", "kind": "sub", "r_kill": 10.0, "r_frag": 24.0, "dmg": 25.0, "fling": 20.0, "fx": 4, "ff": 12.0, "snd": "exp_large", "vol": 6.0, "snd_every": 3}),
 		"m230": _w({"id": "m230", "short": "AH64", "kind": "sub", "r_kill": 2.0, "r_frag": 4.0, "dmg": 3.0, "fling": 6.0, "fx": 0, "ff": 0.2, "snd": "exp_small", "vol": -8.0, "snd_every": 4}),
@@ -582,6 +632,8 @@ func _ready() -> void:
 			"snd": "exp_large", "vol": 10.0, "len": 2.4}),
 		"gmlrs": _w({"id": "gmlrs", "short": "GMLRS", "kind": "sub", "r_kill": 18.0, "r_frag": 40.0, "dmg": 45.0, "fling": 26.0, "fx": 5, "ff": 15.0,
 			"snd": "exp_huge", "vol": 8.0}),
+		"tlamlet": _w({"id": "tlamlet", "short": "TLAM", "kind": "sub", "r_kill": 3.0, "r_frag": 6.0, "dmg": 5.0, "fling": 9.0, "fx": 8, "ff": 0.3,
+			"snd": "exp_small", "vol": -10.0, "snd_every": 3}),
 	}
 	# the ricochet gun's round, one stage per remaining bounce
 	for n in 6:
@@ -602,10 +654,15 @@ func _ready() -> void:
 	mat_bomb.set_shader_parameter("heat", 0.62)
 	mat_beam = ShaderMaterial.new()
 	mat_beam.shader = load("res://shaders/beam.gdshader")
-	missile_mesh = BoxMesh.new()
-	missile_mesh.size = Vector3(0.25, 0.25, 1.6)
-	drone_mesh = BoxMesh.new()
-	drone_mesh.size = Vector3(0.9, 0.2, 1.3)
+	mat_case = ShaderMaterial.new()
+	mat_case.shader = load("res://shaders/solid.gdshader")
+	mat_case.set_shader_parameter("heat", 0.82)
+	mat_glow = ShaderMaterial.new()
+	mat_glow.shader = load("res://shaders/solid.gdshader")
+	mat_glow.set_shader_parameter("heat", 2.2)
+	missile_mesh = _munition("missile", 2.6, true)
+	rocket_mesh = _munition("rocket", 2.2, true)
+	drone_mesh = _munition("drone", 2.0, true)
 	var cube := BoxMesh.new()
 	cube.size = Vector3.ONE
 	beam_node = MeshInstance3D.new()
@@ -638,6 +695,27 @@ func _ready() -> void:
 	mat_titan = ShaderMaterial.new()
 	mat_titan.shader = load("res://shaders/solid.gdshader")
 	mat_titan.set_shader_parameter("heat", 0.92)
+
+
+## A munition's model (see MeshKit.munition), cached, with its own materials: a casing the colour
+## of the air it fell through (or warm, for anything with a motor) and whatever on it burns.
+func _munition(shape: String, L: float, warm := false) -> ArrayMesh:
+	var key := "%s:%.2f:%d" % [shape, L, int(warm)]
+	if not mun_cache.has(key):
+		var m: ArrayMesh = MeshKit.munition(shape, L)
+		m.surface_set_material(0, mat_case if warm else mat_bomb)
+		if m.get_surface_count() > 1:
+			m.surface_set_material(1, mat_glow)
+		mun_cache[key] = m
+	return mun_cache[key]
+
+
+func _bomb_mesh(w: Dictionary, L: float) -> Mesh:
+	if w.has("box"):
+		var bm := BoxMesh.new()
+		bm.size = w["box"]
+		return bm
+	return _munition(String(BOMB_SHAPE.get(String(w["id"]), "bomb")), L * 1.5)
 
 
 ## A cow, as seen by a thermal imager: a warm barrel on legs.
@@ -741,6 +819,13 @@ func _apply_ladders() -> void:
 			w["cat"] = c
 			w["rung"] = i
 			w["tier"] = i + 1
+			var up := float(ladder[i + 1][1]) if i + 1 < ladder.size() else float(ladder[i][1]) * 1.3
+			w["qual"] = clampi(int(round(up * 0.25 * float(QUAL_CAT[c]) / 50.0)) * 50, 100, 6000)
+	# data that goes with the signature mechanics
+	by_id("gsh630")["spin_time"] = 0.06
+	by_id("sdb")["ff"] = 1.5
+	for eid: String in ["lasermg", "chrono", "graviton"]:
+		by_id(eid)["shape"] = 2.0
 	weapons.sort_custom(func(a, b) -> bool: return int(a["cat"]) * 100 + int(a.get("rung", 99)) < int(b["cat"]) * 100 + int(b.get("rung", 99)))
 
 
@@ -765,10 +850,192 @@ func next_of(w: Dictionary) -> Dictionary:
 	return by_id(String(LADDERS[c][r + 1][0]))
 
 
-## Can it be bought: the first rung always, any other once the rung below is owned.
+## Can it be bought: the first rung always, any other once the rung below is owned and you
+## have qualified on it (mastery level 3).
 func unlocked(w: Dictionary) -> bool:
 	var p := prev_of(w)
-	return p.is_empty() or bool(p["owned"])
+	if p.is_empty():
+		return true
+	return bool(p["owned"]) and (qualified(p) or (main.autotest and not gate_test))
+
+
+# ------------------------------------------------------------------ mastery
+## Every system on a ladder levels up with the kills it makes. Level 3 is QUALIFIED, and the
+## next rung of its ladder stays locked until you get there. Each level is a small bonus.
+const LEVEL_AT := [0.25, 0.6, 1.0, 2.0, 4.0]
+const QUAL_LEVEL := 3
+const LEVEL_PERK := ["+10% AMMUNITION", "10% FASTER CYCLE AND RELOAD", "QUALIFIED  //  +8% BLAST RADIUS", "+15% DAMAGE", "MASTERED  //  +10% RADIUS  +10% AMMUNITION"]
+# how many kills qualify, as a share of the next rung's price, by ladder
+const QUAL_CAT := [1.0, 0.8, 0.7, 0.7, 0.6, 0.7, 1.0, 0.35]
+# whose kills a sub-munition's are
+const OWNER := {"skeet": "cbu", "dart": "lazydog", "mine": "gator", "pellet": "thermite", "shell155": "arty", "tos_rkt": "tos",
+	"mk82": "b52", "m230": "apache", "hydra_ah": "apache", "bolt": "glocke", "spark": "glocke", "arc": "tesla", "bomblet": "scatter",
+	"gbu38": "cas", "gmlrs": "himars", "rico": "ricochet", "tlamlet": "tomahawk"}
+# what each weapon does that nothing else on its ladder does
+const SIG := {
+	"m2": ["API-T BELT", "Every sixth round is incendiary and leaves a small fire."],
+	"gau19": ["STEADY SPIN", "The longer the burst, the tighter the cone: two seconds in it is a third as wide."],
+	"m134": ["SUPPRESSION", "The hail knocks back whatever it does not kill."],
+	"m197": ["CONTROLLED BURST", "The first 15 rounds of every trigger pull are pinpoint and hit twice as hard."],
+	"gau12": ["HOT BARRELS", "Damage and blast grow with barrel heat: up to double just short of the overheat."],
+	"vulcan": ["KILL-COOLED", "Every kill bleeds heat off the barrels. Keep it in the crowd and it never stops."],
+	"gau8": ["DEPLETED URANIUM", "Triple damage to anything big enough to have a name."],
+	"gsh630": ["GAS OPERATED", "No spin-up at all, and half again the rate while the barrels are cold."],
+	"bofors": ["CLIP CLOSER", "The fourth round of each clip is a heavy one: bigger blast, double damage."],
+	"bushmaster": ["RUN-UP", "Hold the trigger and the rate climbs from 200 to 400 rounds a minute."],
+	"l70": ["3P FUZE", "Set to impact it reads the target: bursts over a crowd, punches into a boss."],
+	"m102": ["CREW RHYTHM", "Fire within half a second of the ready tone and the next round loads faster. Four in a row is 44% faster."],
+	"hydra": ["MIXED POD", "Every fifth rocket is white phosphorus and leaves a fire."],
+	"apkws": ["PRECISION PAYS", "A rocket that kills six or more comes straight back onto the rail."],
+	"griffin": ["PAIRS", "Leaves the rails two at a time, straddling the laser spot."],
+	"hellfire": ["TANK KILLER", "Triple damage to bosses, on any fuze."],
+	"jagm": ["FIRE AND FORGET", "No laser needed: it follows the crowd you launched it at."],
+	"sdb": ["FOCUSED LETHALITY", "Almost no harm to the refuge: the one bomb you can drop danger close."],
+	"gbu12": ["LASER GUIDED", "Steers in flight: move the crosshair and the bomb follows it."],
+	"jdam": ["GROUND SHOCK", "Throws back everything left standing out to twice its blast."],
+	# guns
+	"mk19": ["SKIP FUZE", "Every grenade skips once: a second, smaller burst a few metres on."],
+	"metal": ["STACKED VOLLEY", "No moving parts: 36 rounds leave in a tenth of a second, then the tubes take a second and a half to swap."],
+	"smart": ["NO WASTED ROUNDS", "A round with nothing to steer onto stays in the belt."],
+	"ricochet": ["GATHERING SPEED", "Every bounce hits 30% harder than the one before."],
+	"scatter": ["PATIENT LOADER", "The first shell after a pause carries twenty bomblets, not ten, over a wider circle."],
+	"ripsaw": ["RETURN CUT", "A blade that kills eight or more comes back down its own track."],
+	"flame": ["LINE OF FIRE", "Every other slug leaves a burning patch. Drag the stream and you paint a wall of fire."],
+	"lasermg": ["DWELL", "Hold the bolts on one spot and they cook deeper: double damage, wider burn, after a second and a half."],
+	"thumper": ["KNOCKBACK", "Everything left alive inside the dome is thrown 45 m back up the road it came down."],
+	"tesla": ["THE STORM BUILDS", "Each half second on the trigger adds a jump to the chain, from six up to twelve."],
+	"auric": ["GOLD RUSH", "The payout climbs with the burst: four times at first, eight after four seconds on the trigger."],
+	"chrono": ["ECHO", "One second later, the hit happens again in the same place."],
+	"graviton": ["MERGER", "A round into a living well feeds it instead: it lasts longer and collapses bigger."],
+	"godgun": ["FIRST WORD", "The first rod of every trigger pull is a full-weight one: double the blast."],
+	"atomic": ["FALLOUT", "Every other round leaves the ground burning hot for six seconds."],
+	# cannons
+	"ntw": ["ONE ROUND, ONE PROBLEM", "Eight times the damage to a boss, and it carries on through the 30 m behind what it hit."],
+	"amos": ["MRSI", "Multiple rounds, simultaneous impact: all four bombs of a pull land in the same instant."],
+	"pgk": ["REGISTERED", "Each round into the same 30 m as the last comes in 15% bigger, up to 60%."],
+	"beehive": ["PINNED", "What the darts do not kill they drive back: survivors in the lane lose 15 m."],
+	"wp105": ["STOKE", "A round into a field that is still burning feeds it: hotter, and the clock starts again."],
+	"plasma": ["STAR CORE", "The dome keeps burning for eight seconds, and it takes its time with bosses: double damage."],
+	# rockets and missiles
+	"micro": ["NO OVERKILL", "A missile with nothing left to chase goes back in the rack."],
+	"switchblade": ["PATIENCE", "The longer one loiters the better its angle: each drone hits 5% harder than the one before."],
+	"tomahawk": ["TLAM-D", "It arrives with company: 24 bomblets scattered over the 75 m around the hit."],
+	# bombs
+	"stormbreaker": ["BUDDY LASE", "Keep the crosshair within 20 m of where it lands and the blast is half again as wide."],
+	"lazydog": ["TERMINAL VELOCITY", "Darts hit harder the further they fall: release high for up to 60% more."],
+	"napalm": ["FED BY THE DEAD", "Every kill in the fire keeps it burning longer, up to twice its time."],
+	"thermite": ["BURNS THROUGH", "Bosses standing in thermite take five times the heat."],
+	"gator": ["PATIENT", "A mine's blast grows 10% for every ten seconds it lies waiting, up to double."],
+	"cbu": ["SENSOR FUZED", "Each skeet looks down and picks an infected to land on."],
+	"daisy": ["FLAT GROUND", "No thinning with distance: everything inside the fragment ring dies."],
+	"moab": ["FIRESTORM", "The crater burns for fourteen seconds after the blast."],
+	# fire support
+	"a10": ["RE-ATTACK", "A run that kills forty or more comes round again, free."],
+	"arty": ["ADJUST FIRE", "Rounds not yet fired follow your crosshair, up to 150 m from the first mark."],
+	"cas": ["SHACK", "The second Viper watches the first one's hits and puts its bombs where the crowd went."],
+	"apache": ["ON YOUR MARK", "The pair work whatever your crosshair is on, not just where you called them."],
+	"himars": ["TIME ON TARGET", "All six arrive in the same instant: nothing in the ring has time to run."],
+	"wingman": ["FOLLOW MY LEAD", "While you hold the trigger, Two-Two shoots what you are shooting."],
+	"tos": ["AFTERBURN", "Every rocket leaves its ground burning for six seconds."],
+	"b52": ["ROLLING THUNDER", "Each bomb of the stick falls heavier than the last: the far end is half again as big."],
+	# experimental
+	"ahel": ["KILL-FED", "Every kill puts a little charge back. Sweep a thick crowd and it barely drains."],
+	"hpm": ["COOKS FROM INSIDE", "The longer you hold it on, the faster it kills: three times as fast after four seconds."],
+	"rail": ["PRIMED BANK", "A slug that kills thirty leaves the capacitors primed: the next shot charges in a third of the time."],
+	"glocke": ["RESONANCE", "The bell strikes faster the longer it rings: twice as fast by the end."],
+	"thor": ["AFTERSHOCK", "A second wave follows the first by a second and a half, half again as wide."],
+	"sol": ["BLOOM", "Hold the beam still and the spot blooms to twice its width."],
+	"singularity": ["FEEDING", "Every hundred it eats adds a second to its life, and its collapse grows with the meal."],
+	# strategic
+	"lrhw": ["SONIC WAKE", "Mach 17 at rooftop height: everything under its last 450 m dies before the warhead arrives."],
+	"davy": ["FALLOUT", "The ground stays lethal for twelve seconds after the flash."],
+	"mop": ["CAMOUFLET", "On DELAY the ground heaves a second time, a moment later and half again as wide."],
+	"constellation": ["STEERABLE", "Rods still in orbit follow your crosshair: drag it and the line of impacts bends."],
+	"neutron": ["NO SHELTER", "The dose finds the big ones too: every boss in the radius takes a heavy hit."],
+	"nuke": ["FIRESTORM", "The inner half of the blast burns for thirty seconds."],
+	# shenanigans
+	"cow": ["BOUNCE", "They bounce. Twice."],
+	"piano": ["CRESCENDO", "Each piano that lands within 2.5 s of the last is 20% bigger, up to double."],
+	"boulder": ["GATHERS NO MOSS", "It grows as it kills: twice the size after 400."],
+	"titan": ["FINAL SALUTE", "When its time is up it does not just leave. It goes off like a JDAM."],
+	"moon": ["DEBRIS FIELD", "A dozen meteors follow it down onto whatever is left."],
+}
+var mastery := {}
+var a10_kills := 0
+var piano_n := 0
+var piano_t := -9.0
+var moon_debris := 0
+var moon_debris_t := 0.0
+var gate_test := false
+var last_nuke := ""
+var press_t := -9.0
+var trig_prev := false
+
+
+## Kills with this system that make it QUALIFIED.
+func qual_kills(w: Dictionary) -> int:
+	return int(w.get("qual", 100))
+
+
+func xp_of(w: Dictionary) -> int:
+	return int(mastery.get(String(w.get("id", "")), 0))
+
+
+## 0-5. Sub-munitions and support guns level with the system that carries them.
+func level_of(w: Dictionary) -> int:
+	var id := String(w.get("id", ""))
+	if OWNER.has(id):
+		id = OWNER[id]
+		w = by_id(id)
+	if not w.has("rung"):
+		return 0
+	var f := float(mastery.get(id, 0)) / float(qual_kills(w))
+	var n := 0
+	for a: float in LEVEL_AT:
+		if f >= a:
+			n += 1
+	return n
+
+
+func qualified(w: Dictionary) -> bool:
+	return level_of(w) >= QUAL_LEVEL
+
+
+## Kills needed for the next level, or -1 once mastered.
+func level_goal(w: Dictionary) -> int:
+	var n := level_of(w)
+	if n >= LEVEL_AT.size():
+		return -1
+	return int(ceil(float(LEVEL_AT[n]) * float(qual_kills(w))))
+
+
+## Credit kills to whichever system on a ladder made them.
+func credit(w: Dictionary, k: int, support := false) -> void:
+	if k <= 0 or main.mode == "cas":
+		return
+	var id := String(w.get("id", ""))
+	if OWNER.has(id):
+		id = OWNER[id]
+	elif support:
+		if not w.has("rung"):
+			return
+		id = "a10" if id == "gau8" else "wingman"
+	if id == "a10":
+		a10_kills += k
+	credit_id(id, k)
+
+
+func credit_id(id: String, k: int) -> void:
+	if k <= 0 or id == "":
+		return
+	var w := by_id(id)
+	if w.is_empty() or not w.has("rung") or not w["owned"]:
+		return
+	var before := level_of(w)
+	mastery[id] = int(mastery.get(id, 0)) + k
+	var after := level_of(w)
+	if after > before:
+		main.on_mastery(w, after)
 
 
 func owned_in(cat: int) -> int:
@@ -803,15 +1070,33 @@ func firepower(w: Dictionary) -> float:
 
 # ------------------------------------------------------------------ catalogue
 ## Loadout stations: ten, plus whatever the weapon-stations upgrade adds.
+## Weapon stations: the aircraft's own, plus the Weapon Stations upgrade, up to the twelve the
+## number row can reach.
+var base_slots := SLOTS
+## The ladders (indices into CATS) this aircraft can carry. Empty means all of them.
+var allowed_cats: Array = []
+
+
 func slots() -> int:
-	return SLOTS + int(main.stat("add_slots"))
+	return mini(base_slots + int(main.stat("add_slots")), 12)
+
+
+## Will this system go on the aircraft being flown?
+func fits(w: Dictionary) -> bool:
+	return allowed_cats.is_empty() or not w.has("cat") or int(w["cat"]) in allowed_cats
+
+
+## Racks refill during the prep between waves even while the armory has the battle frozen.
+func prep_restock(dt: float) -> void:
+	_restock(dt)
 
 
 ## Ammunition per resupply after magazine upgrades and perks (the laser is a charge, not rounds).
 func cap_of(w: Dictionary) -> int:
 	if w.get("kind", "") == "laser":
 		return int(w["max"])
-	return maxi(1, int(round(float(w["max"]) * main.stat("ammo"))))
+	var lv := level_of(w)
+	return maxi(1, int(round(float(w["max"]) * main.stat("ammo") * (1.1 if lv >= 1 else 1.0) * (1.1 if lv >= 5 else 1.0))))
 
 
 ## Seconds for one round, missile, bomb or call-in to come back on its own.
@@ -896,6 +1181,8 @@ func _set_cd(w: Dictionary) -> void:
 		w["cd"] = float(w["interval"]) * main.stat("support_cd")
 	else:
 		w["cd"] = float(w["interval"]) / main.stat("rof")
+	if level_of(w) >= 2:
+		w["cd"] = float(w["cd"]) * 0.9
 
 
 func by_id(id: String) -> Dictionary:
@@ -942,6 +1229,8 @@ func is_equipped(id: String) -> bool:
 func toggle_equip(id: String) -> bool:
 	var w := by_id(id)
 	if w.is_empty() or not w["owned"]:
+		return false
+	if not id in loadout and not fits(w):
 		return false
 	if id in loadout:
 		if loadout.size() <= 1:
@@ -1039,7 +1328,11 @@ func status_text(w: Dictionary) -> String:
 	if w["id"] == "bofors" and float(w["clip_rt"]) > 0.0:
 		return "CLIP %.1f" % float(w["clip_rt"])
 	if float(w["cd"]) > 0.0:
+		if int(w.get("groove", 0)) > 0 and w["id"] == "m102":
+			return "GROOVE x%d  %.1f" % [int(w["groove"]), float(w["cd"])]
 		return "LOADING %.1f" % float(w["cd"])
+	if w["id"] == "m102" and main.t - float(w.get("ready_t", -9.0)) <= 0.5:
+		return "FIRE NOW"
 	if kind in CONSENT_KINDS and consent > 0.0:
 		return "CONSENT"
 	if kind == "rail" and rail_charge > 0.0:
@@ -1095,11 +1388,15 @@ func update(dt: float, trigger: bool) -> void:
 	var now: float = main.t
 	beam_on = false
 	var cw := current()
+	if trigger and not trig_prev:
+		press_t = now
+	trig_prev = trigger
 	for w in equipped():
 		if float(w["cd"]) > 0.0:
 			w["cd"] = maxf(0.0, float(w["cd"]) - dt)
 			if w["id"] in ["m102", "beehive", "wp105", "pgk"] and float(w["cd"]) <= 0.0 and int(w["ammo"]) > 0:
 				main.sfx.play("beep", -6.0)
+				w["ready_t"] = now
 		if float(w["rt"]) > 0.0:
 			w["rt"] = float(w["rt"]) - dt
 			if float(w["rt"]) <= 0.0:
@@ -1141,18 +1438,20 @@ func update(dt: float, trigger: bool) -> void:
 		var ev: Array = pending[i]
 		if float(ev[0]) <= now:
 			pending.remove_at(i)
-			_impact(ev[1], ev[2], ev[3], ev[4] if ev.size() > 4 else Vector3.ZERO, String(ev[5]) if ev.size() > 5 else "")
+			_impact(ev[1], ev[2], ev[3], ev[4] if ev.size() > 4 else Vector3.ZERO, String(ev[5]) if ev.size() > 5 else "", ev[6] if ev.size() > 6 else {})
 		else:
 			i += 1
 	# kills by nuclear shock fronts (the horde sweeps them as the front expands)
 	for sk in main.horde.take_shock_kills():
 		main.add_kills(int(sk[0]), sk[1], false)
+		credit_id(last_nuke, int(sk[0]))
 		var toll := int(sk[2])
 		if toll > 0:
 			var gz: Vector3 = sk[1]
 			main.popups.append({"pos": gz + Vector3.UP * 80.0, "text": "+%s" % main.hud.commas(toll), "t": main.real_t, "big": true})
 			main._feed("SHOCK FRONT  +%s  @ %.1f KM" % [main.hud.commas(toll), Vector2(gz.x, gz.z).length() / 1000.0])
 			main.best_multi = maxi(main.best_multi, toll)
+			main.blast_callout(toll)
 
 	# Volatile Infected: kills that detonate (bounded per frame so it can't run away)
 	var chains: Array[Vector3] = main.horde.chain_events
@@ -1160,6 +1459,19 @@ func update(dt: float, trigger: bool) -> void:
 	for c in n_chain:
 		_impact(chains[c], hidden["chain"], true)
 	chains.clear()
+	# volatile infected going off: a few a frame, each a beat after the kill that lit it, so a
+	# chain of them ripples through a crowd instead of going up all at once
+	var vol: Array = main.horde.volatile_events
+	var went := 0
+	var vi := 0
+	while vi < vol.size() and went < 12:
+		if main.t >= float(vol[vi][0]):
+			var vp: Vector3 = vol[vi][1]
+			vol.remove_at(vi)
+			_impact(vp, hidden["volatile"], true)
+			went += 1
+		else:
+			vi += 1
 
 	_update_missiles(dt)
 	_update_bombs(dt)
@@ -1193,7 +1505,7 @@ func _stop_continuous() -> void:
 # ------------------------------------------------------------------ guns
 func _update_gun(w: Dictionary, dt: float, want: bool) -> void:
 	var rotary: bool = w["kind"] == "rotary"
-	var can: bool = want and not w["hot"] and int(w["ammo"]) > 0 and float(w["rt"]) <= 0.0
+	var can: bool = want and not w["hot"] and int(w["ammo"]) > 0 and float(w["rt"]) <= 0.0 and float(main.t) >= float(w.get("lock_until", 0.0))
 	var rate := 0.0
 	var pitch: float = w.get("spin_pitch", 1.0)
 	if rotary:
@@ -1210,7 +1522,11 @@ func _update_gun(w: Dictionary, dt: float, want: bool) -> void:
 	elif can:
 		rate = w["rate"]
 	rate *= main.stat("rof")
+	# GSh-6-30: gas operated, and fastest while the barrels are still cold
+	if w["id"] == "gsh630" and float(w["temp"]) < 1.0:
+		rate *= 1.5
 	if rate > 0.0:
+		w["held"] = float(w.get("held", 0.0)) + dt
 		if rotary:
 			w["looping"] = true
 			var full: float = float(w["rate"]) * main.stat("rof")
@@ -1219,9 +1535,18 @@ func _update_gun(w: Dictionary, dt: float, want: bool) -> void:
 		while float(w["acc"]) >= 1.0 and int(w["ammo"]) > 0:
 			w["acc"] = float(w["acc"]) - 1.0
 			w["ammo"] = int(w["ammo"]) - 1
-			_fire_round(w)
-			if not rotary:
+			_fire_round(w, _gun_mod(w))
+			if not rotary and int(w["ammo"]) % int(w.get("shot_every", 1)) == 0:
 				main.sfx.play(String(w["shot"]), float(w["shot_vol"]), randf_range(0.95, 1.05))
+			if w.has("burst"):
+				# a stacked volley: so many rounds, then the tubes have to be swapped
+				w["burst_i"] = int(w.get("burst_i", 0)) + 1
+				if int(w["burst_i"]) >= int(w["burst"]):
+					w["burst_i"] = 0
+					w["lock_until"] = float(main.t) + float(w["burst_t"])
+					w["acc"] = 0.0
+					main.sfx.play("clip", -8.0, 1.5, 0.4)
+					break
 		w["temp"] = float(w["temp"]) + dt * rate / (float(w["rate"]) * main.stat("rof"))
 		main.kick(0.05 if rotary else 0.03)
 		if float(w["temp"]) >= float(w.get("overheat", INF)) * main.stat("heat"):
@@ -1235,12 +1560,73 @@ func _update_gun(w: Dictionary, dt: float, want: bool) -> void:
 		if not want:
 			w["spun_snd"] = false
 			w["acc"] = 0.0
+			w["held"] = 0.0
+			w["burst_n"] = 0
 		w["temp"] = maxf(0.0, float(w["temp"]) - dt * 0.6)
 	if w["hot"] and float(w["temp"]) < 1.0:
 		w["hot"] = false
 	if int(w["ammo"]) <= 0 and float(w["rt"]) <= 0.0 and not w["looping"]:
-		w["rt"] = float(w["reload"]) * main.stat("reload")
+		w["rt"] = float(w["reload"]) * main.stat("reload") * (0.9 if level_of(w) >= 2 else 1.0)
 		main.radio("LOADER", "%s is dry! Reloading." % String(w["short"]))
+
+
+## What this round carries besides itself: each gun's own trick.
+##   disp/r/d  multipliers on dispersion, blast radius and damage
+##   fire      [radius, dps, seconds] of fire left behind
+##   shove     metres the survivors are knocked back
+##   boss      damage multiplier against bosses
+##   cool      barrel heat shed per kill
+func _gun_mod(w: Dictionary) -> Dictionary:
+	match String(w["id"]):
+		"m2":
+			w["n"] = int(w.get("n", 0)) + 1
+			if int(w["n"]) % 6 == 0:
+				return {"fire": [3.5, 3.0, 5.0]}
+		"gau19":
+			return {"disp": 1.0 - 0.67 * clampf(float(w.get("held", 0.0)) / 2.0, 0.0, 1.0)}
+		"m134":
+			w["n"] = int(w.get("n", 0)) + 1
+			if int(w["n"]) % 8 == 0:
+				return {"shove": 2.5}
+		"m197":
+			if int(w.get("burst_n", 0)) < 15:
+				w["burst_n"] = int(w.get("burst_n", 0)) + 1
+				return {"disp": 0.3, "d": 2.0, "r": 1.3}
+		"gau12":
+			var h := clampf(float(w["temp"]) / (float(w["overheat"]) * main.stat("heat")), 0.0, 1.0)
+			return {"d": 1.0 + h, "r": 1.0 + 0.35 * h}
+		"vulcan":
+			return {"cool": 0.02}
+		"gau8":
+			return {"boss": 3.0}
+		"mk19":
+			return {"hop": 1}
+		"scatter":
+			var fresh := float(main.t) - float(w.get("last_t", -9.0)) > 0.8
+			w["last_t"] = main.t
+			if fresh:
+				return {"split": 20, "spread": 1.5}
+		"flame":
+			w["n"] = int(w.get("n", 0)) + 1
+			if int(w["n"]) % 2 == 0:
+				return {"fire": [5.5, 4.0, 6.0]}
+		"lasermg":
+			var ap: Vector3 = main.aim_point
+			if not w.has("dwell_p") or ap.distance_to(w["dwell_p"]) > 6.0 or float(main.t) - float(w.get("dwell_last", -9.0)) > 0.3:
+				w["dwell_p"] = ap
+				w["dwell_t0"] = main.t
+			w["dwell_last"] = main.t
+			var f := clampf((float(main.t) - float(w["dwell_t0"])) / 1.5, 0.0, 1.0)
+			return {"d": 1.0 + f, "r": 1.0 + 0.6 * f}
+		"godgun":
+			if int(w.get("burst_n", 0)) == 0:
+				w["burst_n"] = 1
+				return {"r": 2.0, "d": 2.0, "fx": 9}
+		"atomic":
+			w["n"] = int(w.get("n", 0)) + 1
+			if int(w["n"]) % 2 == 0:
+				return {"fire": [18.0, 5.0, 6.0]}
+	return {}
 
 
 func _fire_discrete(w: Dictionary) -> void:
@@ -1254,18 +1640,29 @@ func _fire_discrete(w: Dictionary) -> void:
 				w["inclip"] = int(w["inclip"]) - 1
 				w["ammo"] = int(w["ammo"]) - 1
 				_set_cd(w)
-				_fire_round(w)
-				main.sfx.play("bofors", -1.0, randf_range(0.97, 1.03))
-				main.kick(0.35)
+				# the last round of the clip is the heavy one
+				var closer := int(w["inclip"]) == 0
+				_fire_round(w, {"r": 1.6, "d": 2.0, "fx": 2} if closer else {})
+				main.sfx.play("bofors", 1.0 if closer else -1.0, 0.82 if closer else randf_range(0.97, 1.03))
+				main.kick(0.6 if closer else 0.35)
 				if int(w["inclip"]) == 0 and int(w["ammo"]) > 0:
 					w["clip_rt"] = w["clip_t"]
 					main.sfx.play("clip", -5.0, 1.0, 0.55)
+			elif w.has("mrsi"):
+				_fire_mrsi(w)
 			elif w.has("snd_fire"):
 				# light autocannons: no loader crew, just the gun
 				w["ammo"] = int(w["ammo"]) - 1
 				_set_cd(w)
-				_fire_round(w)
-				main.sfx.play(String(w["snd_fire"]), float(w.get("fire_vol", 0.0)), float(w.get("fire_pitch", 1.0)) * randf_range(0.97, 1.03))
+				var run := 0.0
+				if w["id"] == "bushmaster":
+					# the run-up: every round of an unbroken burst comes a little sooner than the last
+					w["ramp"] = mini(int(w.get("ramp", 0)) + 1, 10) if main.t - float(w.get("last_t", -9.0)) < 0.7 else 0
+					w["last_t"] = main.t
+					run = float(w["ramp"]) / 10.0
+					w["cd"] = float(w["cd"]) * lerpf(1.0, 0.5, run)
+				_fire_round(w, {"boss": 8.0} if w["id"] == "ntw" else ({"boss": 2.0} if w["id"] == "plasma" else {}))
+				main.sfx.play(String(w["snd_fire"]), float(w.get("fire_vol", 0.0)), float(w.get("fire_pitch", 1.0)) * (1.0 + run * 0.12) * randf_range(0.97, 1.03))
 				main.kick(float(w.get("kick", 0.3)))
 			else:
 				_fire_howitzer(w)
@@ -1334,20 +1731,66 @@ func _fire_discrete(w: Dictionary) -> void:
 func _fire_howitzer(w: Dictionary) -> void:
 	w["ammo"] = int(w["ammo"]) - 1
 	_set_cd(w)
-	_fire_round(w)
+	if w["id"] == "m102":
+		# crew rhythm: a fresh trigger pull inside half a second of the ready tone keeps the crew
+		# in the groove, and each round in the groove loads faster than the last
+		var rdy := float(w.get("ready_t", -9.0))
+		var g := mini(int(w.get("groove", 0)) + 1, 4) if (press_t >= rdy and press_t - rdy <= 0.5) else 0
+		w["groove"] = g
+		w["cd"] = float(w["cd"]) * (1.0 - 0.11 * g)
+		if g > 0:
+			main.sfx.play("clip", -3.0, 1.2 + 0.12 * g)
+	var hmod := {}
+	if w["id"] == "pgk":
+		# registered: the kit remembers where the last one went, and each one into the same patch is bigger
+		var ap: Vector3 = main.aim_point
+		var reg := mini(int(w.get("reg", 0)) + 1, 4) if (w.has("reg_p") and ap.distance_to(w["reg_p"]) < 30.0) else 0
+		w["reg"] = reg
+		w["reg_p"] = ap
+		if reg > 0:
+			hmod = {"r": 1.0 + 0.15 * reg, "d": 1.0 + 0.15 * reg}
+	_fire_round(w, hmod)
 	main.sfx.play("howitzer", 0.0, randf_range(0.97, 1.02))
 	main.sfx.play("casing", -8.0, 1.0, 0.8)
 	main.sfx.play("breech", -5.0, 1.0, maxf(0.3, float(w["cd"]) - 1.3))
 	main.kick(1.0)
 
 
+## AMOS: four bombs up the tubes on four different arcs, the first lobbed highest, so that all of
+## them come down in the same instant.
+func _fire_mrsi(w: Dictionary) -> void:
+	var n := mini(int(w["mrsi"]), int(w["ammo"]))
+	w["ammo"] = int(w["ammo"]) - n
+	_set_cd(w)
+	var mv: float = float(w["mv"]) * main.stat("mv")
+	var muzzle: Vector3 = main.mount_pos(w["off"])
+	var gap := 0.45
+	var land: float = muzzle.distance_to(main.aim_point) / mv + gap * (n - 1)
+	var target: Vector3 = main.fire_point(land)
+	var fz := fuze_of(w)
+	for i in n:
+		var off := Vector2.from_angle(randf() * TAU) * (0.0 if i == 0 else randf_range(9.0, 16.0))
+		var aim := target + Vector3(off.x, 0.0, off.y)
+		var hit: Dictionary = main.raycast(aim + Vector3.UP * 300.0, aim + Vector3.DOWN * 50.0)
+		var ip: Vector3 = hit.get("position", aim)
+		var delay := gap * i
+		var tf := land - delay
+		var v0 := (ip - muzzle) / tf + Vector3(0.0, 0.5 * G * tf, 0.0)
+		main.fx.tracer(muzzle, v0, tf, float(w["heat"]), float(w["tw"]), float(w["streak"]), delay)
+		pending.append([float(main.t) + land + i * 0.03, ip, w, false, Vector3(v0.x, 0.0, v0.z).normalized(), fz, {}])
+		main.sfx.play("howitzer", -4.0, 1.25 + 0.04 * i, delay)
+		main.shots_fired += 1
+	main.sfx.play("breech", -5.0, 1.1, gap * n + 0.4)
+	main.kick(0.7)
+
+
 ## Fire one round from a gun at the sensor's aim point.
-func _fire_round(w: Dictionary) -> void:
+func _fire_round(w: Dictionary, mod := {}) -> void:
 	if w.has("arcs"):
 		_tesla(w)
 		return
 	if w.has("tof_fixed"):
-		_orbital_round(w)
+		_orbital_round(w, mod)
 		return
 	var mv: float = float(w["mv"]) * main.stat("mv")
 	var muzzle: Vector3 = main.mount_pos(w["off"])
@@ -1362,6 +1805,10 @@ func _fire_round(w: Dictionary) -> void:
 			var zp: Vector2 = main.horde.pos_at(zi, main.t + tof)
 			target = Vector3(zp.x, 0.9, zp.y)
 			sig_k = 0.0
+		else:
+			# no wasted rounds: with nothing to steer onto it is never fed
+			w["ammo"] = mini(int(w["ammo"]) + 1, cap_of(w))
+			return
 	var los := target - muzzle
 	var dist := los.length()
 	if dist < 1.0:
@@ -1369,51 +1816,71 @@ func _fire_round(w: Dictionary) -> void:
 	var dir := los / dist
 	var u := dir.cross(Vector3.UP).normalized()
 	var v := u.cross(dir)
-	var sig: float = float(w["disp"]) * dist * main.stat("disp") * sig_k
+	var sig: float = float(w["disp"]) * dist * main.stat("disp") * sig_k * float(mod.get("disp", 1.0))
 	var pt := target + u * randfn(0.0, sig) + v * randfn(0.0, sig)
 	var ray := (pt - muzzle).normalized()
 	var hit: Dictionary = main.raycast(muzzle, muzzle + ray * dist * 1.6)
 	if hit.is_empty():
 		return
-	launch_shell(muzzle, hit["position"], mv, w, float(w["heat"]), float(w["tw"]), float(w["streak"]), false)
+	launch_shell(muzzle, hit["position"], mv, w, float(w["heat"]), float(w["tw"]), float(w["streak"]), false, "-", mod)
 	main.shots_fired += 1
 
 
-func launch_shell(muzzle: Vector3, ip: Vector3, mv: float, w: Dictionary, heat: float, width: float, streak: float, support: bool, fuze := "-") -> void:
+func launch_shell(muzzle: Vector3, ip: Vector3, mv: float, w: Dictionary, heat: float, width: float, streak: float, support: bool, fuze := "-", mod := {}) -> void:
 	var tf := muzzle.distance_to(ip) / mv
 	var v0 := (ip - muzzle) / tf + Vector3(0.0, 0.5 * G * tf, 0.0)
-	main.fx.tracer(muzzle, v0, tf, heat, width, streak)
+	main.fx.tracer(muzzle, v0, tf, heat, width, streak, 0.0, float(w.get("shape", -1.0)))
 	# our own rounds carry the fuze set when they were fired; other people's go off on impact
 	var fz := fuze if fuze != "-" else ("" if support else fuze_of(w))
-	pending.append([main.t + tf, ip, w, support, Vector3(v0.x, 0.0, v0.z).normalized(), fz])
+	pending.append([main.t + tf, ip, w, support, Vector3(v0.x, 0.0, v0.z).normalized(), fz, mod])
 
 
-func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuze := "") -> void:
-	match String(w["id"]):
+func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuze := "", mod := {}) -> void:
+	var wid := String(w["id"])
+	var src := String(OWNER.get(wid, wid))
+	if main.threats != null and main.threats.ward_block(ip, w):
+		return
+	match wid:
 		"beehive":
 			_beehive(ip, w, dir)
 			return
 		"rail":
-			_rail_impact(ip, w, dir)
+			_rail_impact(ip, w, dir, mod)
 			return
 		"davy":
 			_nuke(ip, w)
 			return
 		"pellet":
 			# a thermite pellet: a small burst, then a fire that burns down over time
-			_add_fire(ip, ip, 7.0, 4.0, 20.0)
+			_add_fire(ip, ip, 7.0, 4.0, 20.0, "thermite")
 			main.fx.particle(true, ip + Vector3.UP, Vector3.UP * 2.0, randf_range(10.0, 18.0), 3.0, 6.0, 1.5, 1, -0.02, 0.4)
 		"wp105":
-			_add_fire(ip, ip, float(w["fire_r"]), float(w["fire_dps"]), float(w["fire_t"]))
+			# stoke: a round into a field that is still burning feeds that fire rather than lighting another
+			var stoked := false
+			for z: Dictionary in zones:
+				if String(z.get("src", "")) == "wp105" and (z["a"] as Vector3).distance_to(ip) < float(z["r"]):
+					z["dps"] = minf(float(z["dps"]) * 1.6, float(w["fire_dps"]) * main.stat("fire_dps") * 3.0)
+					z["t0"] = main.t
+					stoked = true
+					break
+			if not stoked:
+				_add_fire(ip, ip, float(w["fire_r"]), float(w["fire_dps"]), float(w["fire_t"]), "wp105")
 			for j in 14:
 				main.fx.particle(false, ip + Vector3(randf_range(-6, 6), 2.0, randf_range(-6, 6)), (Vector3(randf_range(-1, 1), 1.2, randf_range(-1, 1)).normalized()) * randf_range(15, 40), randf_range(8.0, 14.0), 3.0, 18.0, 1.1, 2, 0.4, 0.5)
 		"ripsaw":
-			_rail_impact(ip, w, dir)
+			_rail_impact(ip, w, dir, mod)
 			return
 		"chrono":
-			_chrono(ip, w)
+			_chrono(ip, w, mod.has("echo"))
 			return
 		"graviton":
+			# merger: a round into a living well feeds it
+			for s: Dictionary in wells:
+				if (s["w"] as Dictionary)["id"] == "graviton" and (s["c"] as Vector3).distance_to(ip) < 12.0:
+					s["dur"] = minf(float(s["dur"]) + 0.5, 5.0)
+					s["mass"] = minf(float(s.get("mass", 1.0)) + 0.15, 2.5)
+					main.fx.dome(s["c"], 14.0, 3.0, 0.35, 1.8, 2)
+					return
 			wells.append({"c": ip, "t": 0.0, "dur": float(w["well_t"]), "w": w, "acc": 0.0})
 			main.fx.explosion(ip, 13)
 			return
@@ -1428,15 +1895,55 @@ func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuz
 				main.sfx.play_at("beep", ip, main.cam.global_position, 4.0, p * root)
 		"cow":
 			main.fx.particle(true, ip + Vector3.UP, Vector3.UP * 3.0, 0.8, 2.0, 8.0, 1.0, 1)
+		"plasma":
+			_add_fire(ip, ip, 18.0, 6.0, 8.0, "plasma")
+			main.flash = maxf(main.flash, 0.18)
+		"thumper":
+			main.horde.rewind(ip, 22.0, float(w["knock"]))
+		"tos_rkt":
+			_add_fire(ip, ip, 14.0, 3.0, 6.0, "tos")
+		"moab":
+			_add_fire(ip, ip, float(w["r_kill"]) * 0.8, 5.0, 14.0, "moab")
 	# perks and upgrades: bigger, harder hits, and the occasional lucky double-radius blast
 	var R: float = main.stat("radius")
 	if randf() < main.stat("add_crit"):
 		R *= 2.0
 	var D: float = main.stat("dmg")
+	match wid:
+		"rico":
+			# gathering speed: each bounce harder than the last
+			D *= 1.0 + 0.3 * float(5 - int(w["bounce"]))
+		"piano":
+			# crescendo: one hard on the heels of another lands bigger
+			piano_n = mini(piano_n + 1, 5) if float(main.t) - piano_t < 2.5 else 0
+			piano_t = main.t
+			R *= 1.0 + 0.2 * piano_n
+			D *= 1.0 + 0.2 * piano_n
+		"stormbreaker":
+			# buddy lase: the designator still on the spot as it arrives
+			if not support and (main.aim_point as Vector3).distance_to(ip) < 20.0:
+				R *= 1.5
+				main.popups.append({"pos": ip + Vector3(0, 12, 0), "text": "LASED", "t": main.real_t, "big": false, "k": 1})
+	# mastery, and whatever this particular round was carrying
+	var lv := 0 if support else level_of(w)
+	R *= (1.08 if lv >= 3 else 1.0) * (1.1 if lv >= 5 else 1.0) * float(mod.get("r", 1.0))
+	D *= (1.15 if lv >= 4 else 1.0) * float(mod.get("d", 1.0))
+	var boss_k := float(mod.get("boss", 1.0))
+	if wid == "hellfire":
+		boss_k = 3.0
+	elif wid == "l70" and fuze == "IMPACT":
+		# the 3P fuze reads what it is about to hit
+		if main.horde.count_near(ip, 7.0) >= 5:
+			fuze = "AIRBURST"
+		else:
+			boss_k = 3.0
 	# the fuze shapes the blast
 	var fm := fuze_fx(fuze)
 	var rk := float(w["r_kill"]) * R * float(fm["kill"])
 	var rf := maxf(float(w["r_frag"]) * R * float(fm["frag"]), rk * 1.05)
+	if wid == "daisy":
+		# flat ground: the kill does not thin out toward the edge
+		rk = rf * 0.95
 	var tnt := tnt_of(w)
 	var k: int = main.horde.blast(ip, rk, rf, float(w["dmg"]) * D * float(fm["dmg"]), float(w["fling"]) * float(fm["fling"]))
 	# The shock wave (the same ring the sensor shows): the inner three quarters of it kills
@@ -1455,17 +1962,76 @@ func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuz
 			# buried in a boss, it goes off inside it
 			k += main.horde.boss_hit(ip, rk + 3.0, float(w["dmg"]) * D * (float(fm["boss"]) - 1.0))
 		_:
-			main.fx.explosion(ip, int(w["fx"]), tnt)
+			main.fx.explosion(ip, int(mod.get("fx", w["fx"])), tnt)
 	if main.missions:
 		main.missions.structure_hit(ip, maxf(tnt, 0.0), fuze)
 	if w["kind"] in ["rotary", "auto", "cannon"] and randf() < main.stat("add_ignite"):
-		_add_fire(ip, ip, 5.0, 3.0, 8.0)
+		_add_fire(ip, ip, 5.0, 3.0, 8.0, src)
+	if boss_k > 1.0:
+		k += main.horde.boss_hit(ip, rk + 2.0, float(w["dmg"]) * D * (boss_k - 1.0))
+	if mod.has("fire"):
+		var f: Array = mod["fire"]
+		_add_fire(ip, ip, float(f[0]), float(f[1]), float(f[2]), src)
+		main.fx.particle(true, ip + Vector3.UP, Vector3.UP * 2.0, 0.5, 1.5, 4.0, 1.5, 1, -0.02, 0.4)
+	if mod.has("shove"):
+		main.horde.shove(ip, 0.0, 4.5, float(mod["shove"]))
+	if mod.has("cool") and k > 0:
+		w["temp"] = maxf(0.0, float(w["temp"]) - float(mod["cool"]) * k)
+	if not support:
+		match wid:
+			"apkws":
+				# precision pays: a rocket that does this well comes back
+				if k >= 6 and int(w["ammo"]) < cap_of(w):
+					w["ammo"] = int(w["ammo"]) + 1
+					main.sfx.play("clip", -6.0, 1.6)
+					main.popups.append({"pos": ip + Vector3(0, 9, 0), "text": "ROCKET BACK", "t": main.real_t, "big": false, "k": 1})
+			"jdam":
+				main.horde.shove(ip, rf, rf * 2.0, 18.0)
+			"ntw":
+				# it does not stop at the first thing it meets
+				if dir != Vector3.ZERO:
+					k += main.horde.line_blast(ip, ip + dir * 30.0, 1.3, float(w["dmg"]) * D, 6.0)
+			"tomahawk":
+				# TLAM-D: the bomblets it shed on the way in
+				for j in 24:
+					var la := randf() * TAU
+					var lp := ip + Vector3(cos(la), 0.0, sin(la)) * randf_range(28.0, 75.0)
+					var lh: Dictionary = main.raycast(lp + Vector3.UP * 80.0, lp + Vector3.DOWN * 30.0)
+					if lh.is_empty():
+						continue
+					var lip: Vector3 = lh["position"]
+					var ltf := randf_range(0.25, 0.8)
+					var lfrom := ip + Vector3.UP * 25.0
+					main.fx.tracer(lfrom, (lip - lfrom) / ltf + Vector3(0.0, 0.5 * G * ltf, 0.0), ltf, 1.3, 0.08, 0.03)
+					pending.append([float(main.t) + ltf, lip, hidden["tlamlet"], false, Vector3.ZERO])
+			"thor":
+				if not mod.has("aft"):
+					pending.append([float(main.t) + 1.5, ip, w, false, dir, "", {"aft": true, "r": 1.5, "d": 0.4, "fx": 15}])
+			"mop":
+				if fuze == "DELAY" and not mod.has("aft"):
+					pending.append([float(main.t) + 0.9, ip, w, false, dir, "IMPACT", {"aft": true, "r": 1.5, "d": 0.6}])
+			"lrhw":
+				# the sonic wake: it came in flat and fast, and the air behind it is a blade
+				var od := Vector3(ip.x, 0.0, ip.z).normalized() if Vector2(ip.x, ip.z).length() > 5.0 else Vector3.RIGHT
+				var wa := ip + od * 450.0
+				k += main.horde.line_blast(wa, ip, 14.0, 80.0 * D, 20.0)
+				for j in 15:
+					var wp := wa.lerp(ip, j / 14.0)
+					main.fx.particle(false, wp + Vector3.UP * 3.0, Vector3.UP * randf_range(3, 8), randf_range(4.0, 7.0), 5.0, 16.0, 0.5, 2, 0.0, 0.7)
+					main.fx.decal(Vector3(wp.x, 0.0, wp.z), 12.0, 0.9, 0.4, 30.0)
+	# a round that skips: it goes off again a little further along the way it was going
+	if int(mod.get("hop", 0)) > 0 and dir != Vector3.ZERO:
+		var hp := ip + dir * randf_range(6.0, 9.0)
+		var hh: Dictionary = main.raycast(hp + Vector3.UP * 30.0, hp + Vector3.DOWN * 30.0)
+		if not hh.is_empty():
+			pending.append([float(main.t) + 0.22, hh["position"], w, support, dir, fuze, {"hop": int(mod["hop"]) - 1, "r": 0.8}])
 	if w.has("split"):
-		_split(ip, int(w["split"]))
+		_split(ip, int(mod.get("split", w["split"])), float(mod.get("spread", 1.0)))
 	if int(w.get("bounce", 0)) > 0:
 		_ricochet(ip, int(w["bounce"]))
 	if k > 0 and w.has("rp_mult"):
-		main.bonus_rp(int(round(k * (float(w["rp_mult"]) - 1.0))), ip)
+		# gold rush: the longer the burst, the richer the seam
+		main.bonus_rp(int(round(k * (float(w["rp_mult"]) + minf(float(w.get("held", 0.0)), 4.0) - 1.0))), ip)
 		main.fx.particle(true, ip + Vector3.UP * 2.0, Vector3.UP * 4.0, 0.6, 1.0, 5.0, 2.2, 3, 0.0, 0.5)
 	var snd := String(w["snd"])
 	if snd != "":
@@ -1477,10 +2043,10 @@ func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuz
 
 # ------------------------------------------------------------------ the silly guns
 ## Scattershot: the shell bursts overhead into bomblets that rain across a small circle.
-func _split(ip: Vector3, n: int) -> void:
+func _split(ip: Vector3, n: int, spread := 1.0) -> void:
 	var burst := ip + Vector3.UP * 9.0
 	for j in n:
-		var off := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * 16.0
+		var off := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * 16.0 * spread
 		var land := ip + Vector3(off.x, 0.0, off.y)
 		var hit: Dictionary = main.raycast(land + Vector3.UP * 60.0, land + Vector3.DOWN * 20.0)
 		if hit.is_empty():
@@ -1524,7 +2090,8 @@ func _tesla(w: Dictionary) -> void:
 	_bolt(muzzle.lerp(target, 0.45), target)
 	_impact(target, w, false)
 	var from := target
-	for c in int(w["arcs"]):
+	# the storm builds: a longer burst jumps further through the crowd
+	for c in int(w["arcs"]) + mini(int(float(w.get("held", 0.0)) / 0.5), 6):
 		var zj: int = main.horde.nearest(from + Vector3(randf_range(-14, 14), 0.0, randf_range(-14, 14)), 12.0)
 		if zj < 0:
 			break
@@ -1538,7 +2105,7 @@ func _tesla(w: Dictionary) -> void:
 
 
 ## God's Gatling: each round is a small tungsten rod dropped from orbit onto the crosshair.
-func _orbital_round(w: Dictionary) -> void:
+func _orbital_round(w: Dictionary, mod := {}) -> void:
 	var tf: float = w["tof_fixed"]
 	var aim: Vector3 = main.fire_point(tf)
 	var sig: float = float(w["disp"]) * main.aim_range * main.stat("disp")
@@ -1547,19 +2114,24 @@ func _orbital_round(w: Dictionary) -> void:
 	if not hit.is_empty():
 		target = hit["position"]
 	var p0 := target + Vector3(randf_range(-120, 120), 5000.0, randf_range(-120, 120))
-	main.fx.tracer(p0, (target - p0) / tf + Vector3(0.0, 0.5 * G * tf, 0.0), tf, float(w["heat"]), float(w["tw"]), float(w["streak"]))
-	pending.append([main.t + tf, target, w, false, Vector3.ZERO])
+	main.fx.tracer(p0, (target - p0) / tf + Vector3(0.0, 0.5 * G * tf, 0.0), tf, float(w["heat"]), float(w["tw"]) * (1.8 if mod.has("fx") else 1.0), float(w["streak"]), 0.0, 3.0)
+	pending.append([main.t + tf, target, w, false, Vector3.ZERO, "", mod])
 	main.shots_fired += 1
 
 
 ## Chrono cannon: a flash, and everything nearby is somewhere else, much further out.
-func _chrono(ip: Vector3, w: Dictionary) -> void:
+func _chrono(ip: Vector3, w: Dictionary, echo := false) -> void:
 	var R: float = main.stat("radius")
+	# time folds in on the spot: a dome that collapses instead of spreading
+	main.fx.dome(ip, float(w["r_kill"]) * R * 1.15, 1.0, 0.5, 1.6 if echo else 2.3, 1)
+	if not echo:
+		pending.append([float(main.t) + 1.0, ip, w, false, Vector3.ZERO, "", {"echo": true}])
 	# the heart of the hit is simply erased
 	var kr: float = float(w.get("kill_r", 0.0)) * R
 	if kr > 0.0:
 		var k0: int = main.horde.blast(ip, kr, kr * 1.4, 60.0 * main.stat("dmg"), 4.0)
 		main.add_kills(k0, ip, false)
+		credit(w, k0)
 	var n: int = main.horde.rewind(ip, float(w["r_kill"]) * R, float(w["rewind"]))
 	main.fx.particle(true, ip + Vector3.UP, Vector3.ZERO, 0.35, 2.0, float(w["r_kill"]) * R * 2.4, 2.4, 4)
 	main.fx.particle(true, ip + Vector3.UP * 2.0, Vector3.ZERO, 0.12, 1.0, 9.0, 2.8, 0)
@@ -1583,16 +2155,20 @@ func _beehive(ip: Vector3, w: Dictionary, dir: Vector3) -> void:
 		if k % 2 == 0:
 			main.fx.particle(false, land + Vector3.UP * 0.4, Vector3.UP * 1.5, randf_range(0.8, 1.4), 0.6, 2.0, 0.42, 2, 0.0, 1.0)
 	var k2: int = main.horde.line_blast(ip - dir * 15.0, ip + dir * 90.0, float(w["r_kill"]) + 1.5, float(w["dmg"]), float(w["fling"]), 0.85)
+	# pinned: whatever is still standing in the lane goes back the way it came
+	main.horde.rewind(ip + dir * 38.0, 52.0, 15.0)
 	main.sfx.play_at("cluster", ip, main.cam.global_position, 2.0, 1.3)
 	main.on_impact(ip, w, k2, false)
 
 
 func _update_rail(w: Dictionary, dt: float, want: bool) -> void:
 	if want and float(w["cd"]) <= 0.0 and int(w["ammo"]) > 0:
+		var primed: bool = w.get("primed", false)
 		if rail_charge <= 0.0:
-			main.sfx.play("charge", -4.0)
+			main.sfx.play("charge", -4.0, 1.8 if primed else 1.0)
 		rail_charge += dt
-		if rail_charge >= 1.2:
+		if rail_charge >= (0.4 if primed else 1.2):
+			w["primed"] = false
 			rail_charge = 0.0
 			w["ammo"] = int(w["ammo"]) - 1
 			_set_cd(w)
@@ -1605,7 +2181,7 @@ func _update_rail(w: Dictionary, dt: float, want: bool) -> void:
 
 
 ## The slug hits, skips and keeps going: a trench of destruction along the line of fire.
-func _rail_impact(ip: Vector3, w: Dictionary, dir: Vector3) -> void:
+func _rail_impact(ip: Vector3, w: Dictionary, dir: Vector3, mod := {}) -> void:
 	if dir == Vector3.ZERO:
 		dir = Vector3.FORWARD
 	var end := ip + dir * float(w["trench"])
@@ -1625,6 +2201,14 @@ func _rail_impact(ip: Vector3, w: Dictionary, dir: Vector3) -> void:
 			main.fx.particle(true, p, Vector3(randf_range(-20, 20), randf_range(10, 30), randf_range(-20, 20)), 0.8, 0.6, 0.4, 1.5, 3, 1.0, 0.4)
 	main.sfx.play_at("exp_med", ip, main.cam.global_position, float(w["vol"]))
 	main.on_impact(ip, w, k, false)
+	if w["id"] == "ripsaw" and k >= 8 and not mod.has("back"):
+		# return cut: a blade that found that much to bite comes back down its own track
+		pending.append([float(main.t) + 0.6, end, w, false, -dir, "", {"back": true}])
+		main.popups.append({"pos": end + Vector3(0, 6, 0), "text": "RETURN CUT", "t": main.real_t, "big": false, "k": 1})
+	elif w["id"] == "rail" and k >= 30:
+		w["primed"] = true
+		main.popups.append({"pos": ip + Vector3(0, 10, 0), "text": "BANK PRIMED", "t": main.real_t, "big": false, "k": 1})
+		main.sfx.play("clip", -4.0, 1.7)
 
 
 # ------------------------------------------------------------------ laser
@@ -1645,13 +2229,19 @@ func _update_laser(w: Dictionary, dt: float, want: bool) -> void:
 	var cap: float = w["cap"]
 	if want and float(w["charge"]) > 0.0 and not w["hot"]:
 		w["charge"] = float(w["charge"]) - dt
+		w["on_t"] = float(w.get("on_t", 0.0)) + dt
 		var src: Vector3 = main.mount_pos(w["off"])
 		var dst: Vector3 = main.aim_point
+		var cook := 1.0
 		if w.has("hpm"):
+			# cooks from inside: the longer it is held on, the faster it kills
+			cook = 1.0 + minf(float(w["on_t"]) * 0.5, 2.0)
 			# microwaves are invisible: only the ground ring where the cone lands shimmers
 			beam_node.visible = false
 			if randf() < dt * 8.0:
 				main.fx.particle(true, dst + Vector3.UP * 0.4, Vector3.ZERO, 0.45, float(w["r_kill"]) * 0.6, float(w["r_kill"]) * 2.1, 0.9, 4)
+			if randf() < dt * 3.0 * cook:
+				main.fx.dome(dst, float(w["r_kill"]) * 0.5, float(w["r_kill"]), 0.5, 0.6 + 0.25 * cook, 3)
 			beam_pitch = 0.5
 		else:
 			# draw only the far 60% of the path, fading in: near the lens a real beam is invisible
@@ -1659,9 +2249,13 @@ func _update_laser(w: Dictionary, dt: float, want: bool) -> void:
 			(beam_node.material_override as ShaderMaterial).set_shader_parameter("fade_source", 0.5)
 			beam_pitch = 1.0
 		beam_on = true
-		var k: int = main.horde.line_blast(dst, dst, float(w["r_kill"]), float(w["dps"]) * dt, 1.5)
+		var k: int = main.horde.line_blast(dst, dst, float(w["r_kill"]), float(w["dps"]) * dt * cook, 1.5)
+		if not w.has("hpm"):
+			# kill-fed: every kill puts a little back in the capacitors
+			w["charge"] = minf(cap, float(w["charge"]) + 0.02 * k)
 		laser_kill_acc += k
 		main.add_kills(k, dst, false)
+		credit(w, k)
 		main.fx.particle(true, dst + Vector3.UP * 0.5, Vector3.UP * 3.0, 0.25, 2.0, 4.0, 1.6, 1)
 		if randf() < 0.5:
 			main.fx.particle(true, dst, Vector3(randf_range(-1, 1), 1.5, randf_range(-1, 1)).normalized() * randf_range(10, 25), 0.5, 0.3, 0.2, 1.4, 3, 1.0, 0.5)
@@ -1679,6 +2273,7 @@ func _update_laser(w: Dictionary, dt: float, want: bool) -> void:
 	else:
 		if beam_node.visible and w["id"] == current()["id"]:
 			beam_node.visible = false
+		w["on_t"] = 0.0
 		w["charge"] = minf(cap, float(w["charge"]) + dt * float(w["recharge"]))
 		if w["hot"] and float(w["charge"]) > cap * 0.3:
 			w["hot"] = false
@@ -1691,16 +2286,36 @@ func _launch_missile(w: Dictionary) -> void:
 	_set_cd(w)
 	var side := 1.0 if int(w["ammo"]) % 2 == 0 else -1.0
 	var pos: Vector3 = main.mount_pos(Vector3(9.0 * side, -1.4, 1.5))
-	missiles.append({"pos": pos, "vel": main.air_vel + Vector3.DOWN * 6.0, "t": 0.0, "node": _node(missile_mesh, mat_hot, pos), "w": w, "guided": true, "fuze": fuze_of(w)})
+	var m := {"pos": pos, "vel": main.air_vel + Vector3.DOWN * 6.0, "t": 0.0, "node": _node(rocket_mesh if w["id"] == "apkws" else missile_mesh, mat_hot, pos), "w": w, "guided": true, "fuze": fuze_of(w)}
+	missiles.append(m)
 	main.sfx.play("hellfire_launch", -1.0)
 	main.sfx.play("lock", -10.0)
-	main.radio("FCO", "Rifle. Keep the laser on it.")
+	match String(w["id"]):
+		"griffin":
+			# pairs: the second leaves the other wing and the two straddle the laser spot
+			var across: Vector3 = ((main.aim_point as Vector3) - pos).cross(Vector3.UP).normalized() * 7.0
+			m["off"] = across
+			if int(w["ammo"]) > 0:
+				w["ammo"] = int(w["ammo"]) - 1
+				var pos2: Vector3 = main.mount_pos(Vector3(-9.0 * side, -1.4, 1.5))
+				missiles.append({"pos": pos2, "vel": main.air_vel + Vector3.DOWN * 9.0, "t": -0.15, "node": _node(missile_mesh, mat_hot, pos2), "w": w, "guided": true, "fuze": fuze_of(w), "off": -across})
+				main.sfx.play("hellfire_launch", -4.0, 1.1, 0.15)
+			main.radio("FCO", "Rifle, two away. Keep the laser on it.")
+		"jagm":
+			# fire and forget: its own seeker holds the crowd it was launched at
+			m["own"] = main.aim_point
+			m["own_t"] = 0.0
+			main.radio("FCO", "Rifle. Seeker has them, you're free to move.")
+		_:
+			main.radio("FCO", "Rifle. Keep the laser on it.")
 
 
 func _node(mesh: Mesh, mat: Material, pos: Vector3) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
-	node.material_override = mat
+	# munition models bring their own materials (a casing, and whatever on it burns)
+	if not (mesh is ArrayMesh and mesh.get_surface_count() > 0 and mesh.surface_get_material(0) != null):
+		node.material_override = mat
 	add_child(node)
 	node.global_position = pos
 	return node
@@ -1725,7 +2340,9 @@ func _update_salvo(w: Dictionary, dt: float) -> void:
 			var v0 := (target - pos) / T + Vector3(0.0, 0.5 * G * T, 0.0)
 			var sc := float(w["disp"]) * float(w["mv"])
 			v0 += Vector3(randfn(0.0, sc), randfn(0.0, sc * 0.5), randfn(0.0, sc))
-			missiles.append({"pos": pos, "vel": v0, "t": 0.0, "node": _node(missile_mesh, mat_hot, pos), "w": w, "guided": false, "fuze": String(w.get("salvo_fuze", ""))})
+			missiles.append({"pos": pos, "vel": v0, "t": 0.0, "node": _node(rocket_mesh, mat_hot, pos), "w": w, "guided": false, "fuze": String(w.get("salvo_fuze", "")),
+				# the mixed pod: every fifth rocket is white phosphorus
+				"mod": {"fire": [6.0, 3.5, 10.0]} if (w["id"] == "hydra" and int(w["salvo_left"]) % 5 == 2) else {}})
 			main.sfx.play("rocket", -7.0, randf_range(0.9, 1.1))
 			main.kick(0.15)
 		elif w.get("seek", false):
@@ -1736,26 +2353,43 @@ func _update_salvo(w: Dictionary, dt: float) -> void:
 			if zi >= 0:
 				var zp: Vector2 = main.horde.pos_at(zi, main.t + 3.0)
 				tgt = Vector3(zp.x, 0.0, zp.y)
+			else:
+				# no overkill: nothing left to chase, so it never leaves the rack
+				w["ammo"] = mini(int(w["ammo"]) + 1, cap_of(w))
+				continue
 			var v0: Vector3 = main.air_vel + (Vector3(randf_range(-1, 1), randf_range(-0.6, 0.4), randf_range(-1, 1)).normalized() * 60.0)
-			drones.append({"pos": pos, "vel": v0, "t": 0.0, "phase": 1, "area": area, "target": tgt, "node": _node(missile_mesh, mat_hot, pos), "w": w})
+			drones.append({"pos": pos, "vel": v0, "t": 0.0, "phase": 1, "area": area, "target": tgt, "node": _node(rocket_mesh, mat_hot, pos), "w": w})
 			main.sfx.play("rocket", -12.0, randf_range(1.3, 1.6))
 		else:
 			var area: Vector3 = w["salvo_target"]
 			# each one loiters a little longer than the last, so they go in one after another
 			var idx := int(w.get("salvo_n", 1)) - int(w["salvo_left"]) - 1
 			drones.append({"pos": pos, "vel": main.air_vel + Vector3.DOWN * 5.0, "t": 0.0, "phase": 0, "area": area, "target": area,
-				"node": _node(drone_mesh, mat_hot, pos), "w": w, "loiter": 3.0 + idx * 0.55, "claims": w["salvo_claims"]})
+				"node": _node(drone_mesh, mat_hot, pos), "w": w, "loiter": 3.0 + idx * 0.55, "claims": w["salvo_claims"],
+				# patience: the later it goes in, the better the angle it has found
+				"mod": {"r": 1.0 + 0.05 * idx, "d": 1.0 + 0.05 * idx}})
 			main.sfx.play("drone_launch", -8.0, randf_range(0.9, 1.1))
 
 
 func _update_missiles(dt: float) -> void:
-	var spot: Vector3 = main.aim_point
+	var laser: Vector3 = main.aim_point
 	for k in range(missiles.size() - 1, -1, -1):
 		var m: Dictionary = missiles[k]
 		m["t"] = float(m["t"]) + dt
 		var t: float = m["t"]
 		var pos: Vector3 = m["pos"]
 		var vel: Vector3 = m["vel"]
+		var spot := laser
+		if m.has("own"):
+			m["own_t"] = float(m["own_t"]) + dt
+			if float(m["own_t"]) > 0.35:
+				m["own_t"] = 0.0
+				var cand := _densest_near(m["own"], 22.0)
+				if main.horde.count_near(cand, 10.0) > main.horde.count_near(m["own"], 10.0):
+					m["own"] = cand
+			spot = m["own"]
+		elif m.has("off"):
+			spot = laser + (m["off"] as Vector3)
 		if not m["guided"]:
 			vel += Vector3.DOWN * G * dt
 		elif t < 0.35:
@@ -1791,7 +2425,7 @@ func _update_missiles(dt: float) -> void:
 			var ip: Vector3 = hit.get("position", np)
 			node.queue_free()
 			missiles.remove_at(k)
-			_impact(ip, m["w"], false, Vector3(vel.x, 0.0, vel.z).normalized(), String(m.get("fuze", "")))
+			_impact(ip, m["w"], false, Vector3(vel.x, 0.0, vel.z).normalized(), String(m.get("fuze", "")), m.get("mod", {}))
 			continue
 		m["pos"] = np
 		m["vel"] = vel
@@ -1857,7 +2491,7 @@ func _update_drones(dt: float) -> void:
 		if not hit.is_empty() or float(d["t"]) > 40.0:
 			node.queue_free()
 			drones.remove_at(k)
-			_impact(hit.get("position", np), w, false)
+			_impact(hit.get("position", np), w, false, Vector3.ZERO, "", d.get("mod", {}))
 			continue
 		d["pos"] = np
 		d["vel"] = vel
@@ -1909,9 +2543,7 @@ func _release_bomb(w: Dictionary) -> void:
 	var target: Vector3 = main.fire_point(T)
 	# guided fall: leaves with the aircraft's momentum, then curves onto the coordinate
 	var ctrl: Vector3 = p0 + main.air_vel * T * 0.35 + Vector3.DOWN * 40.0
-	var mesh := BoxMesh.new()
-	var L: float = w["len"]
-	mesh.size = w.get("box", Vector3(L * 0.22, L * 0.22, L))
+	var mesh := _bomb_mesh(w, float(w["len"]))
 	var dir := Vector3(target.x - p0.x, 0.0, target.z - p0.z).normalized()
 	var b := {"p0": p0, "ctrl": ctrl, "target": target, "T": T, "t": 0.0, "w": w, "node": _node(mesh, mat_bomb, p0), "opened": false, "dir": dir, "fuze": fuze_of(w)}
 	if w.get("track", false):
@@ -1961,8 +2593,7 @@ func _launch_cruise(w: Dictionary) -> void:
 	var T: float = float(path["len"]) / 250.0
 	var p0: Vector3 = (route["pts"] as Array)[0]
 	var last := target - path_at(path, float(path["len"]) - 80.0)
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.6, 0.6, 6.0)
+	var mesh := _munition("cruise", 9.0, true)
 	bombs.append({"p0": p0, "ctrl": p0, "target": target, "T": T, "t": 0.0, "w": w, "node": _node(mesh, mat_hot, p0), "opened": false,
 		"dir": Vector3(last.x, 0.0, last.z).normalized(), "fuze": fuze_of(w), "path": path})
 	main.radio("NAVY", "Tomahawk away from the Arleigh Burke. Ingress down the %s at rooftop height, time of flight %d seconds." % [String(route["name"]), int(T)])
@@ -2037,6 +2668,12 @@ func _update_bombs(dt: float) -> void:
 				b["target"] = Vector3(zp.x, 0.0, zp.y)
 			else:
 				b.erase("track_i")
+		if w["id"] == "gbu12" and u < 0.93:
+			# laser guided: it follows the designator, as far as its fins can take it
+			var tg: Vector3 = b["target"]
+			var to: Vector3 = main.aim_point - tg
+			if Vector2(to.x, to.z).length() < 260.0:
+				b["target"] = tg + to.limit_length(55.0 * dt)
 		if kind in ["cluster", "darts", "mines", "thermite"] and u >= 0.86 and not b["opened"]:
 			b["opened"] = true
 			_dispense(b, bomb_pos(b, u))
@@ -2052,7 +2689,7 @@ func _update_bombs(dt: float) -> void:
 				"cluster", "darts", "mines", "thermite":
 					pass
 				_:
-					_impact(b["target"], w, false, b["dir"], String(b.get("fuze", "")))
+					_impact(b["target"], w, false, b["dir"], String(b.get("fuze", "")), b.get("mod", {}))
 			continue
 		var p := bomb_pos(b, u)
 		var ahead := bomb_pos(b, minf(u + 0.01, 1.0))
@@ -2084,7 +2721,9 @@ func _dispense(b: Dictionary, pos: Vector3) -> void:
 			# hundreds of steel darts: a few kill by direct hit, the area pass does the rest
 			for i in 260:
 				_sub_drop(pos, target, spread, hidden["dart"], randf_range(0.7, 1.2), 0.9, 0.04)
-			pending.append([main.t + 1.0, target, w, false, Vector3.ZERO])
+			# terminal velocity: the further they have fallen, the harder they arrive
+			var fall := clampf((b["p0"] as Vector3).y / 1000.0, 0.7, 1.6)
+			pending.append([main.t + 1.0, target, w, false, Vector3.ZERO, "", {"d": fall, "r": fall}])
 			main.sfx.play_at("cluster", target, main.cam.global_position, -2.0, 1.7)
 		"mines":
 			for i in int(w["subs"]):
@@ -2107,6 +2746,12 @@ func _sub_drop(pos: Vector3, target: Vector3, spread: float, w: Dictionary, tf: 
 	if hit.is_empty():
 		return
 	var ip: Vector3 = hit["position"]
+	if w["id"] == "skeet":
+		# sensor fuzed: each skeet looks down and picks something warm to land on
+		var zi: int = main.horde.nearest(ip, 15.0)
+		if zi >= 0:
+			var zp: Vector2 = main.horde.pos_at(zi, main.t + tf)
+			ip = Vector3(zp.x, ip.y, zp.y)
 	main.fx.tracer(pos, (ip - pos) / tf + Vector3(0.0, 0.5 * G * tf, 0.0), tf, heat, width, 0.04)
 	pending.append([main.t + tf, ip, w, false, Vector3.ZERO])
 
@@ -2119,7 +2764,7 @@ func _napalm(target: Vector3, dir: Vector3, w: Dictionary) -> void:
 	var k: int = main.horde.line_blast(a, b, float(w["r_kill"]), float(w["dmg"]) * main.stat("dmg"), float(w["fling"]))
 	main.horde.burn_kills = false
 	main.on_impact(target, w, k, false)
-	_add_fire(a, b, float(w["r_kill"]) * 0.85, float(w["dps"]), float(w["burn"]))
+	_add_fire(a, b, float(w["r_kill"]) * 0.85, float(w["dps"]), float(w["burn"]), "napalm")
 	main.sfx.play_at("napalm", target, main.cam.global_position, float(w["vol"]))
 	for i in 18:
 		var p := a.lerp(b, i / 17.0) + Vector3(randf_range(-6, 6), 0.0, randf_range(-6, 6))
@@ -2135,13 +2780,13 @@ func _napalm(target: Vector3, dir: Vector3, w: Dictionary) -> void:
 
 ## A burning area (a strip from a to b, or a disc when a == b). Fires cool as they burn:
 ## damage falls off with the fuel until the ground is back at ambient.
-func _add_fire(a: Vector3, b: Vector3, r: float, dps: float, dur: float) -> void:
-	zones.append({"a": a, "b": b, "r": r, "dps": dps * main.stat("fire_dps"), "t0": main.t, "dur": dur * main.stat("fire_dur")})
+func _add_fire(a: Vector3, b: Vector3, r: float, dps: float, dur: float, src := "") -> void:
+	zones.append({"a": a, "b": b, "r": r, "dps": dps * main.stat("fire_dps"), "t0": main.t, "dur": dur * main.stat("fire_dur"), "dur0": dur * main.stat("fire_dur"), "src": src})
 	# whatever burns stays burnt
 	var n := maxi(1, int(a.distance_to(b) / 15.0))
 	for i in n + 1:
 		main.scorch(a.lerp(b, float(i) / float(n)), r * 1.2, 0.75)
-	while zones.size() > 160:
+	while zones.size() > 260:
 		zones.pop_front()
 
 
@@ -2164,7 +2809,15 @@ func _update_zones(dt: float) -> void:
 		main.horde.burn_kills = true
 		var kills: int = main.horde.line_blast(a, b, float(z["r"]), dps * step, 1.0)
 		main.horde.burn_kills = false
+		var zsrc := String(z.get("src", ""))
+		if zsrc == "napalm" and kills > 0:
+			# fed by the dead: every one it takes keeps it burning
+			z["dur"] = minf(float(z["dur"]) + 0.15 * kills, float(z.get("dur0", z["dur"])) * 2.0)
+		elif zsrc == "thermite":
+			# burns through: the big ones cannot shrug it off
+			kills += main.horde.boss_hit((a + b) * 0.5, float(z["r"]), dps * step * 5.0)
 		main.add_kills(kills, (a + b) * 0.5, false)
+		credit_id(zsrc, kills)
 		# the flames themselves cool toward ambient as the zone burns down
 		if randf() < 0.3 + frac:
 			var p := a.lerp(b, randf()) + Vector3(randf_range(-1, 1), 0.0, randf_range(-1, 1)) * float(z["r"]) * 0.7
@@ -2182,7 +2835,8 @@ func _update_mines(dt: float) -> void:
 			continue
 		if main.horde.nearest(m["pos"], 2.0) >= 0:
 			mines.remove_at(k)
-			_impact(m["pos"], hidden["mine"], false)
+			# patient: the longer it has lain there, the bigger it goes
+			_impact(m["pos"], hidden["mine"], false, Vector3.ZERO, "", {"r": 1.0 + minf((now - float(m["armed"])) / 100.0, 1.0)})
 
 
 # ------------------------------------------------------------------ THOR
@@ -2206,6 +2860,10 @@ func _update_rods(dt: float) -> void:
 		if float(r["t"]) >= delay - 2.0 and not r["launched"]:
 			r["launched"] = true
 			var target: Vector3 = r["target"]
+			if r.has("aim0"):
+				# steerable: the rods still up there follow the designator
+				var sh: Vector3 = ((main.aim_point as Vector3) - (r["aim0"] as Vector3)).limit_length(250.0)
+				target += Vector3(sh.x, 0.0, sh.z)
 			var p0 := target + Vector3(randf_range(-250, 250), 6000.0, randf_range(-250, 250))
 			var tf := 2.0
 			main.fx.tracer(p0, (target - p0) / tf + Vector3(0.0, 0.5 * G * tf, 0.0), tf, 3.0, 1.6, 0.12)
@@ -2235,11 +2893,15 @@ func _update_sol(dt: float) -> void:
 	if to.length() > 0.01:
 		spot += to.normalized() * step
 	sol["spot"] = spot
-	_set_beam(sol_node, spot, spot + Vector3.UP * 4000.0, 7.0 + randf() * 2.0, 3.2)
+	# bloom: held still, the spot spreads to twice its width
+	sol["still"] = (float(sol.get("still", 0.0)) + dt) if step < 12.0 * dt else 0.0
+	var bloom := 1.0 + clampf(float(sol["still"]) / 2.0, 0.0, 1.0)
+	_set_beam(sol_node, spot, spot + Vector3.UP * 4000.0, (7.0 + randf() * 2.0) * bloom, 3.2)
 	beam_on = true
 	beam_pitch = 0.55
-	var k: int = main.horde.line_blast(prev, spot, float(w["r_kill"]), float(w["dps"]) * dt + 0.5, 6.0)
+	var k: int = main.horde.line_blast(prev, spot, float(w["r_kill"]) * bloom, float(w["dps"]) * dt + 0.5, 6.0)
 	main.add_kills(k, spot, false)
+	credit(w, k)
 	laser_kill_acc += k
 	main.fx.particle(true, spot + Vector3.UP * 2.0, Vector3.UP * 12.0, 0.35, 10.0, 22.0, 2.0, 1)
 	for i in 2:
@@ -2278,6 +2940,9 @@ func _call_mission(w: Dictionary) -> void:
 		var p := Vector2(target.x, target.z) + from * off.y + along * off.x if tos else Vector2(target.x + off.x, target.z + off.y)
 		shots.append({"t": t_hit, "p": Vector3(p.x, 0.0, p.y), "fired": false})
 	missions.append({"w": w, "shots": shots, "from": from, "tos": tos, "splash": false, "t0": main.t})
+	if not tos:
+		# adjust fire: the battery walks its unfired rounds after the designator
+		missions[missions.size() - 1]["aim0"] = main.aim_point
 	if tos:
 		main.radio("RAZOR", "Razor six, TOS salvo on your mark. Rockets in the air in five.")
 		main.sfx.play("barrage", -10.0, 1.0, 2.0)
@@ -2310,8 +2975,12 @@ func _update_missions(dt: float) -> void:
 			all_done = false
 			if main.t >= float(s["t"]) - tf:
 				s["fired"] = true
-				var hit: Dictionary = main.raycast(s["p"] + Vector3.UP * 400.0, s["p"] + Vector3.DOWN * 20.0)
-				var ip: Vector3 = hit.get("position", s["p"])
+				var sp: Vector3 = s["p"]
+				if m.has("aim0"):
+					var adj: Vector3 = ((main.aim_point as Vector3) - (m["aim0"] as Vector3)).limit_length(150.0)
+					sp += Vector3(adj.x, 0.0, adj.z)
+				var hit: Dictionary = main.raycast(sp + Vector3.UP * 400.0, sp + Vector3.DOWN * 20.0)
+				var ip: Vector3 = hit.get("position", sp)
 				var p0: Vector3 = ip + Vector3(from.x, 0.0, from.y) * dist + Vector3.UP * alt
 				var v0 := (ip - p0) / tf + Vector3(0.0, 0.5 * G * tf, 0.0)
 				main.fx.tracer(p0, v0, tf, heat, width, 0.1)
@@ -2330,7 +2999,8 @@ func _call_himars(w: Dictionary) -> void:
 	for i in 6:
 		var a := TAU * i / 6.0
 		var off := Vector2.ZERO if i == 0 else Vector2(cos(a), sin(a)) * 55.0
-		shots.append({"t": main.t + 14.0 + i * 0.6, "p": Vector3(target.x + off.x, 0.0, target.z + off.y), "fired": false})
+		# time on target: all six are timed to arrive together
+		shots.append({"t": main.t + 14.0 + i * 0.04, "p": Vector3(target.x + off.x, 0.0, target.z + off.y), "fired": false})
 	missions.append({"w": w, "shots": shots, "from": Vector2.from_angle(randf() * TAU), "tos": false, "splash": false, "t0": main.t,
 		"label": "HIMARS GMLRS", "sub": hidden["gmlrs"], "tf": 4.0, "dist": 700.0, "alt": 5000.0, "heat": 2.0, "width": 0.6, "quiet": true})
 	main.radio("STEEL RAIN", "Steel Rain two-three, six GMLRS unitary on your coordinates. Time of flight fourteen seconds.")
@@ -2400,8 +3070,11 @@ func _update_jets(dt: float) -> void:
 			if Vector2(tp.x - pos.x, tp.z - pos.z).dot(Vector2(dir.x, dir.z)) > throw:
 				break
 			j["next"] = int(j["next"]) + 1
-			var mesh := BoxMesh.new()
-			mesh.size = Vector3(0.45, 0.45, 2.4)
+			if not j["lead"]:
+				# shack: two has watched lead's bombs go in, and puts his where the crowd is now
+				var better := _densest_near(tp, 35.0)
+				tp = Vector3(better.x, tp.y, better.z)
+			var mesh := _munition("bomb", 3.6)
 			bombs.append({"p0": pos, "ctrl": pos + dir * speed * fall * 0.5 + Vector3.DOWN * 120.0, "target": tp, "T": fall, "t": 0.0,
 				"w": hidden["gbu38"], "node": _node(mesh, mat_bomb, pos), "opened": false, "dir": dir})
 			if not j["heard"]:
@@ -2456,7 +3129,11 @@ func _wingman_shot(pos: Vector3, gun: Dictionary, disp: float) -> void:
 	# pick the thickest of a handful of sampled crowds, preferring ones closer to the refuge
 	var best := Vector3.INF
 	var bs := -1.0
-	for i in 8:
+	# follow my lead: while the trigger is down, two-two shoots what you are shooting
+	var lead: bool = trig_prev and main.mode != "cas"
+	if lead:
+		best = main.aim_point
+	for i in (0 if lead else 8):
 		var p: Vector3 = main.horde.random_alive_pos()
 		if p == Vector3.INF:
 			continue
@@ -2502,17 +3179,28 @@ func _consent(w: Dictionary, dt: float) -> void:
 
 func _nuke(pos: Vector3, w: Dictionary) -> void:
 	var neutron: bool = w["kind"] == "neutron"
+	last_nuke = String(w["id"])
 	main.fx.nuke(pos, float(w["fx_scale"]), not neutron)
 	main.sfx.play_at(String(w["snd"]), pos, main.cam.global_position, float(w["vol"]), float(w.get("pitch", 1.0)))
 	if neutron:
 		# a modest blast; the radiation does the rest over the next ten seconds
 		var k: int = main.horde.blast(pos, float(w["r_kill"]), float(w["r_kill"]) * 1.6, float(w["dmg"]), float(w["fling"]))
+		# no shelter: the dose finds the big ones too
+		k += main.horde.boss_hit(pos, float(w["r_frag"]), 400.0 * main.stat("dmg"))
 		main.add_kills(k, pos, false)
+		credit(w, k)
 		main.horde.irradiate(pos, float(w["r_frag"]), 10.0, 0.11)
 	else:
 		# the blast wave expands at the speed of sound and flattens everything it reaches
 		var R: float = main.stat("radius")
 		main.horde.nuclear_shock(pos, float(w["r_kill"]) * R, float(w["r_frag"]) * R, float(w["fling"]), float(w["dmg"]) * 1.5 * main.stat("dmg"))
+		if w["kind"] == "davy":
+			# fallout: the ground stays lethal after the flash
+			main.horde.irradiate(pos, float(w["r_kill"]) * 1.3, 12.0, 0.08)
+			main.fx.dome(pos, float(w["r_kill"]) * 0.6, float(w["r_kill"]) * 1.3, 6.0, 1.0, 3, 1.0)
+		elif w["id"] == "nuke":
+			# firestorm: the inner half of it burns
+			_add_fire(pos, pos, float(w["r_kill"]) * 0.5, 6.0, 30.0, "nuke")
 	main.on_nuke(pos, w)
 
 
@@ -2550,8 +3238,10 @@ func _update_glocke(dt: float) -> void:
 	beam_pitch = 0.35
 	if t > 2.5:
 		glocke["acc"] = float(glocke["acc"]) + dt
-		while float(glocke["acc"]) > 0.22:
-			glocke["acc"] = float(glocke["acc"]) - 0.22
+		# resonance: it strikes faster the longer it rings
+		var beat := lerpf(0.22, 0.11, clampf(t / float(glocke["dur"]), 0.0, 1.0))
+		while float(glocke["acc"]) > beat:
+			glocke["acc"] = float(glocke["acc"]) - beat
 			_glocke_strike(pos)
 	if t > float(glocke["dur"]):
 		node.queue_free()
@@ -2629,6 +3319,14 @@ func _update_wells(dt: float) -> void:
 			s["acc"] = 0.0
 			var kills: int = main.horde.line_blast(c, c, r, float(w["dmg"]) * main.stat("dmg"), -float(w["fling"]))
 			main.add_kills(kills, c, kills >= 5)
+			credit(w, kills)
+			if w["id"] == "singularity":
+				# feeding: the more it eats, the longer it lives and the harder it dies
+				s["eaten"] = int(s.get("eaten", 0)) + kills
+				s["dur"] = float(w["dur"]) + minf(float(s["eaten"]) / 100.0, 6.0)
+				s["mass"] = 1.0 + minf(float(s["eaten"]) / 600.0, 1.0)
+			# the well shows as a dome falling in on itself, over and over
+			main.fx.dome(c, r, r * 0.25, 0.5, 1.5, 2)
 			main.fx.particle(true, c + Vector3.UP * 2.0, Vector3.ZERO, 0.5, r * 2.6, 3.0, 1.3, 4)
 			main.fx.particle(true, c + Vector3.UP * 3.0, Vector3.ZERO, 0.3, 3.0, 1.0, 2.6, 0)
 			for i in 6:
@@ -2638,7 +3336,9 @@ func _update_wells(dt: float) -> void:
 		if t >= float(s["dur"]):
 			wells.remove_at(k)
 			# the collapse: the singularity's is a huge blast, a graviton round's a pop
-			var cr: float = float(w.get("collapse_r", 30.0)) * R
+			var cr: float = float(w.get("collapse_r", 30.0)) * R * float(s.get("mass", 1.0))
+			main.fx.dome(c, cr * 0.3, cr * 2.6, 0.7, 2.2, 2)
+			main.fx.dome(c, cr * 0.2, cr * 1.4, 0.45, 1.6, 0, 0.1)
 			var k2: int = main.horde.blast(c, cr, cr * 2.0, float(w.get("collapse_dmg", 40.0)) * main.stat("dmg"), 30.0)
 			main.fx.explosion(c, int(w.get("collapse_fx", 5)), 200.0)
 			main.fx.particle(true, c + Vector3.UP, Vector3.ZERO, 0.6, 2.0, cr * 8.7, 1.6, 4)
@@ -2676,6 +3376,11 @@ func _update_apaches(dt: float) -> void:
 	var t: float = apaches["t"]
 	var tgt: Vector3 = apaches["target"]
 	var leaving := t > float(apaches["dur"])
+	# on your mark: they work whatever the designator is on
+	var mark: Vector3 = main.aim_point
+	if not leaving and main.mode != "cas" and Vector2(mark.x - tgt.x, mark.z - tgt.z).length() < 450.0:
+		tgt = tgt.move_toward(Vector3(mark.x, tgt.y, mark.z), 45.0 * dt)
+		apaches["target"] = tgt
 	var hovers: Array = apaches["hover"]
 	var posns: Array = apaches["pos"]
 	var nodes: Array = apaches["nodes"]
@@ -2711,7 +3416,7 @@ func _update_apaches(dt: float) -> void:
 				var aim := _densest_near(tgt, 110.0)
 				var T := from.distance_to(aim) / 450.0
 				var v0 := (aim - from) / T + Vector3(0.0, 0.5 * G * T, 0.0)
-				missiles.append({"pos": from, "vel": v0, "t": 0.0, "node": _node(missile_mesh, mat_hot, from), "w": hidden["hydra_ah"], "guided": false})
+				missiles.append({"pos": from, "vel": v0, "t": 0.0, "node": _node(rocket_mesh, mat_hot, from), "w": hidden["hydra_ah"], "guided": false})
 	if t > float(apaches["dur"]) + 18.0:
 		for n in nodes:
 			(n as MeshInstance3D).queue_free()
@@ -2761,9 +3466,10 @@ func _update_b52(dt: float) -> void:
 		var p := a.lerp(b, f) + dir.cross(Vector3.UP) * randf_range(-35.0, 35.0)
 		var hit: Dictionary = main.raycast(p + Vector3.UP * 400.0, p + Vector3.DOWN * 20.0)
 		var tp: Vector3 = hit.get("position", p)
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3(0.45, 0.45, 2.2)
-		bombs.append({"p0": pos, "ctrl": pos + dir * 230.0 * 5.0 + Vector3.DOWN * 150.0, "target": tp, "T": 10.0, "t": 0.0, "w": mk82, "node": _node(mesh, mat_bomb, pos), "opened": false, "dir": dir})
+		var mesh := _munition("bomb", 3.3)
+		# rolling thunder: each one of the stick heavier than the last
+		bombs.append({"p0": pos, "ctrl": pos + dir * 230.0 * 5.0 + Vector3.DOWN * 150.0, "target": tp, "T": 10.0, "t": 0.0, "w": mk82, "node": _node(mesh, mat_bomb, pos), "opened": false, "dir": dir,
+			"mod": {"r": 1.0 + 0.5 * f, "d": 1.0 + 0.5 * f}})
 		if int(b52["dropped"]) == 1:
 			main.radio("BUFF 1-1", "Bombs away, bombs away.")
 	if along > 3.5:
@@ -2781,7 +3487,7 @@ func _call_constellation(w: Dictionary) -> void:
 	for i in 12:
 		var p := tgt + out * ((i - 5.5) * 30.0)
 		var hit: Dictionary = main.raycast(p + Vector3.UP * 400.0, p + Vector3.DOWN * 20.0)
-		rods.append({"t": -i * 0.35, "target": hit.get("position", p), "w": w, "launched": false})
+		rods.append({"t": -i * 0.35, "target": hit.get("position", p), "w": w, "launched": false, "aim0": main.aim_point})
 	main.sfx.play("lock", -6.0, 0.6)
 	main.radio("THOR", "Full constellation authorized. Twelve rods, walking fire. First impact in eight seconds.")
 
@@ -2798,7 +3504,7 @@ func _launch_cow(w: Dictionary) -> void:
 	var v0 := (target - pos) / T + Vector3(0.0, 0.5 * G * T, 0.0)
 	var sc: float = float(w["disp"]) * mv * main.stat("disp")
 	v0 += Vector3(randfn(0.0, sc), randfn(0.0, sc * 0.4), randfn(0.0, sc))
-	missiles.append({"pos": pos, "vel": v0, "t": 0.0, "node": _node(cow_mesh, mat_world, pos), "w": w, "guided": false, "spin": randf_range(3.0, 8.0)})
+	missiles.append({"pos": pos, "vel": v0, "t": 0.0, "node": _node(cow_mesh, mat_world, pos), "w": w, "guided": false, "spin": randf_range(3.0, 8.0), "mod": {"hop": 2}})
 	main.sfx.play("breech", -3.0, 0.55)
 	main.kick(0.12)
 	if randf() < 0.08:
@@ -2838,6 +3544,7 @@ func _update_boulders(dt: float) -> void:
 				var gp := Vector3(pos.x, float(b["ground"]), pos.z)
 				var k0: int = main.horde.blast(gp, 16.0 * R, 30.0 * R, 60.0 * main.stat("dmg"), 25.0)
 				main.add_kills(k0, gp)
+				credit_id("boulder", k0)
 				b["kills"] = int(b["kills"]) + k0
 				main.fx.explosion(gp, 2, 300.0)
 				main.sfx.play_at("exp_large", gp, main.cam.global_position, 8.0, 0.5)
@@ -2848,10 +3555,14 @@ func _update_boulders(dt: float) -> void:
 		var speed: float = w["speed"]
 		var prev := pos
 		pos += dir * speed * dt
+		# gathers no moss: it grows as it kills
+		var grow := 1.0 + minf(float(b["kills"]) / 400.0, 1.0)
+		node.scale = Vector3.ONE * grow
+		R *= grow
 		# hug the ground: hills, rubble, river banks
 		var hit: Dictionary = main.raycast(pos + Vector3.UP * 200.0, pos + Vector3.DOWN * 200.0)
 		if not hit.is_empty():
-			pos.y = lerpf(pos.y, (hit["position"] as Vector3).y + radius, 1.0 - exp(-dt * 8.0))
+			pos.y = lerpf(pos.y, (hit["position"] as Vector3).y + radius * grow, 1.0 - exp(-dt * 8.0))
 		b["pos"] = pos
 		b["rolled"] = float(b["rolled"]) + speed * dt
 		node.global_position = pos
@@ -2859,6 +3570,7 @@ func _update_boulders(dt: float) -> void:
 		var kills: int = main.horde.line_blast(prev, pos, float(w["r_kill"]) * R, float(w["dmg"]) * main.stat("dmg"), float(w["fling"]))
 		if kills > 0:
 			main.add_kills(kills, pos, false)
+			credit_id("boulder", kills)
 			b["kills"] = int(b["kills"]) + kills
 		b["acc"] = float(b["acc"]) + dt
 		if float(b["acc"]) > 0.35:
@@ -2908,8 +3620,10 @@ func _update_titan(dt: float) -> void:
 			titan["t"] = 0.0
 			var k0: int = main.horde.blast(pos, 30.0 * R, 60.0 * R, 80.0 * main.stat("dmg"), 40.0)
 			main.add_kills(k0, pos)
+			credit_id("titan", k0)
 			titan["kills"] = int(titan["kills"]) + k0
 			main.fx.explosion(pos, 4, 60.0)
+			main.fx.dome(pos, 10.0, 90.0, 0.5, 1.5, 0)
 			main.sfx.play_at("exp_huge", pos, main.cam.global_position, 10.0, 0.6)
 			main.kick(1.0)
 			main.flash = maxf(main.flash, 0.2)
@@ -2917,8 +3631,14 @@ func _update_titan(dt: float) -> void:
 		node.global_position = pos
 		return
 	if t > float(titan["dur"]):
-		# it leaves the way it came: a flash and gone
-		main.fx.explosion(pos, 13)
+		# final salute: it does not just leave
+		var kf: int = main.horde.blast(pos, 35.0 * R, 80.0 * R, 80.0 * main.stat("dmg"), 38.0)
+		main.add_kills(kf, pos)
+		credit_id("titan", kf)
+		titan["kills"] = int(titan["kills"]) + kf
+		main.fx.explosion(pos, 5, 550.0)
+		main.sfx.play_at("exp_huge", pos, main.cam.global_position, 14.0)
+		main.kick(0.8)
 		main.fx.particle(true, pos + Vector3.UP * 20.0, Vector3.UP * 30.0, 1.2, 10.0, 80.0, 2.0, 0)
 		node.queue_free()
 		var total: int = titan["kills"]
@@ -2957,6 +3677,7 @@ func _update_titan(dt: float) -> void:
 		var fp := Vector3(pos.x, gy, pos.z) + fwd * 6.0 + side * foot * 4.0
 		var k: int = main.horde.blast(fp, float(w["r_kill"]) * R, float(w["r_frag"]) * R, float(w["dmg"]) * main.stat("dmg"), float(w["fling"]))
 		main.add_kills(k, fp, k >= 5)
+		credit_id("titan", k)
 		titan["kills"] = int(titan["kills"]) + k
 		main.fx.explosion(fp, 2, 60.0)
 		main.fx.decal(fp, 12.0, 0.9, 0.4, 40.0)
@@ -2966,6 +3687,7 @@ func _update_titan(dt: float) -> void:
 
 ## Lunar strike: a 300 m moon falls out of the sky onto the designated point.
 func _call_moon(w: Dictionary) -> void:
+	last_nuke = "moon"
 	w["ammo"] = int(w["ammo"]) - 1
 	_set_cd(w)
 	var delay: float = w["delay"]
@@ -2981,6 +3703,13 @@ func _call_moon(w: Dictionary) -> void:
 
 
 func _update_moon(dt: float) -> void:
+	if moon_debris > 0:
+		# the debris field: what came down with it
+		moon_debris_t -= dt
+		if moon_debris_t <= 0.0:
+			moon_debris_t = 0.45
+			moon_debris -= 1
+			meteor()
 	if moon.is_empty():
 		return
 	moon["t"] = float(moon["t"]) + dt
@@ -3006,6 +3735,8 @@ func _update_moon(dt: float) -> void:
 		main.sfx.play_at("nuke", target, main.cam.global_position, 20.0, 0.6)
 		main.sfx.play_at("exp_huge", target, main.cam.global_position, 20.0, 0.4)
 		main.on_moon(target, w)
+		moon_debris = 12
+		moon_debris_t = 1.5
 
 
 ## Meteor shower event: a rock out of the sky onto a random patch of horde.
@@ -3108,7 +3839,7 @@ func run_in(p: Vector3) -> Vector3:
 # ------------------------------------------------------------------ A-10 gun run
 func quick_a10() -> void:
 	var w := by_id("a10")
-	if w["owned"] and a10.is_empty() and float(w["cd"]) <= 0.0 and int(w["ammo"]) > 0:
+	if w["owned"] and is_equipped("a10") and a10.is_empty() and float(w["cd"]) <= 0.0 and int(w["ammo"]) > 0:
 		call_a10(main.aim_point)
 		w["ammo"] = int(w["ammo"]) - 1
 		_set_cd(w)
@@ -3121,6 +3852,7 @@ func quick_a10() -> void:
 ## away from friendlies, walks a two-second burst through the mark, pulls off away from the
 ## refuge and egresses.
 func call_a10(p: Vector3) -> void:
+	a10_kills = 0
 	var flat := Vector2(p.x, p.z)
 	var out := Vector3(flat.x, 0.0, flat.y).normalized() if flat.length() > 5.0 else Vector3.RIGHT
 	var run := run_in(p)
@@ -3199,7 +3931,13 @@ func _update_a10(dt: float) -> void:
 	main.fx.particle(true, pos - fwd * 9.0, -fwd * 19.0, 0.25, 2.0, 3.5, 0.9, 1)
 	if s >= float(path["len"]):
 		node.queue_free()
+		# re-attack: a run that good earns another, on the house
+		var again: bool = a10_kills >= 40 and not a10.get("again", false) and by_id("a10")["owned"] and main.mode != "cas"
 		a10 = {}
+		if again:
+			call_a10(target)
+			a10["again"] = true
+			main.radio("HAWG 1-1", "Good effect on target. Hawg one-one is coming round for a re-attack, no charge.")
 
 
 ## The munition worth watching in the picture-in-picture seeker view, if any:

@@ -636,12 +636,9 @@ func _fuze(wd: Dictionary) -> String:
 
 func _drop(wd: Dictionary) -> void:
 	wd["ammo"] = int(wd["ammo"]) - 1
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.45, 0.45, 2.6)
 	var p0 := pos - att.y * 1.6
 	var n := MeshInstance3D.new()
-	n.mesh = mesh
-	n.material_override = mat_bomb
+	n.mesh = main.arsenal._munition("lgb" if wd["id"] == "gbu12" else "bomb", 3.8)
 	add_child(n)
 	n.global_position = p0
 	bombs.append({"pos": p0, "vel": vel - att.y * 2.0, "wd": wd, "fuze": _fuze(wd), "guided": wd["id"] == "gbu12", "node": n, "t": 0.0})
@@ -688,10 +685,7 @@ func _fire_mav(wd: Dictionary) -> void:
 	var side := 1.0 if int(wd["ammo"]) % 2 == 0 else -1.0
 	var p0 := pos + att.x * 3.5 * side - att.y * 1.2
 	var n := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.35, 0.35, 2.5)
-	n.mesh = mesh
-	n.material_override = mat_hot
+	n.mesh = main.arsenal._munition("missile", 3.4, true)
 	add_child(n)
 	n.global_position = p0
 	mavs.append({"pos": p0, "vel": vel, "t": 0.0, "lock_i": lock_i, "lock_p": lock_p, "wd": wd, "fuze": _fuze(wd), "node": n})

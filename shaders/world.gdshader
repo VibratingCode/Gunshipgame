@@ -72,10 +72,37 @@ vec3 albedo(int tag, vec3 p, vec3 n, vec4 vc, float burnt) {
 		// asphalt, patched and oil-stained
 		c = vec3(0.24, 0.24, 0.25) * (0.88 + 0.22 * vnoise(p.xz * 0.2));
 		c *= 1.0 - 0.12 * smoothstep(0.6, 0.85, vnoise(p.xz * 0.7 + 13.0));
+		// lighter patches where it's been dug up and relaid, cracks, and the grain of the aggregate
+		vec2 pc = floor(p.xz / vec2(9.0, 6.0));
+		c *= 1.0 + 0.16 * step(0.9, hash12(pc)) - 0.1 * step(hash12(pc + 5.0), 0.07);
+		c *= 1.0 - 0.1 * smoothstep(0.02, 0.0, abs(vnoise(p.xz * 0.45 + 7.0) - 0.5)) * smoothstep(0.5, 0.7, vnoise(p.xz * 0.05));
+		c *= 0.94 + 0.12 * hash12(floor(p.xz * 2.5));
+		// tyres have polished two darker lanes down every street
+		if (ao_style < 0.5 && length(p.xz) > 420.0) {
+			// the city's streets run along the 70 m grid: a broken white line down the middle of
+			// each, and a striped crossing where it meets the next
+			vec2 f = (fract(p.xz / 70.0 + 0.5) - 0.5) * 70.0;
+			vec2 a = abs(f);
+			float paint = 0.0;
+			if (a.x < 7.0 && a.y > 11.5) {
+				paint = step(a.x, 0.13) * step(fract(p.z / 7.0), 0.45);
+				paint += step(a.y, 14.5) * step(a.x, 6.0) * step(0.5, fract(p.x / 1.1));
+				c *= 1.0 - 0.07 * smoothstep(1.2, 0.4, abs(a.x - 2.4));
+			} else if (a.y < 7.0 && a.x > 11.5) {
+				paint = step(a.y, 0.13) * step(fract(p.x / 7.0), 0.45);
+				paint += step(a.x, 14.5) * step(a.y, 6.0) * step(0.5, fract(p.z / 1.1));
+				c *= 1.0 - 0.07 * smoothstep(1.2, 0.4, abs(a.y - 2.4));
+			}
+			// worn: the paint is patchy and half gone
+			c = mix(c, vec3(0.72, 0.72, 0.68), clamp(paint, 0.0, 1.0) * (0.35 + 0.4 * vnoise(p.xz * 0.6)));
+		}
 	} else if (tag == 2) {
 		// poured concrete, T-walls, pads, pavements
 		c = vec3(0.62, 0.61, 0.58) * (0.9 + 0.15 * nz);
 		c *= 1.0 - 0.08 * step(0.94, fract(p.x / 2.5)) - 0.08 * step(0.94, fract(p.z / 2.5));
+		// each slab weathers its own way; stains spread from the joints
+		c *= 0.93 + 0.14 * hash12(floor(p.xz / 2.5));
+		c *= 1.0 - 0.14 * smoothstep(0.55, 0.85, vnoise(p.xz * 0.6 + 31.0));
 	} else if (tag == 3) {
 		// city buildings: render, brick, stone or painted, with dark tar or clay roofs
 		c = pick4(oh, vec3(0.74, 0.69, 0.6), vec3(0.6, 0.36, 0.28), vec3(0.66, 0.66, 0.64), vec3(0.82, 0.8, 0.74));
@@ -164,8 +191,11 @@ vec3 albedo(int tag, vec3 p, vec3 n, vec4 vc, float burnt) {
 		c = vec3(0.48, 0.36, 0.24) * (0.9 + 0.15 * nz);
 	} else if (tag == 15) {
 		// grass: pitches and lawns, mown in stripes, going to seed
-		c = vec3(0.3, 0.5, 0.22) * (0.92 + 0.1 * step(0.5, fract(p.x / 6.0)));
+		c = vec3(0.23, 0.37, 0.17) * (0.97 + 0.04 * step(0.5, fract(p.x / 6.0)));
 		c = mix(c, vec3(0.45, 0.48, 0.26), smoothstep(0.55, 0.8, vnoise(p.xz * 0.15)) * 0.5);
+		// rough ground: darker damp hollows, pale dry rises, clumps of longer grass
+		c *= 0.55 + 0.9 * fbm(p.xz * 0.012 + 5.0);
+		c = mix(c, vec3(0.2, 0.33, 0.14), smoothstep(0.6, 0.85, vnoise(p.xz * 0.9)) * 0.4);
 	} else if (tag == 16) {
 		// forested hills: canopy, with bare rock on the steep ground
 		c = mix(vec3(0.16, 0.28, 0.12), vec3(0.24, 0.34, 0.16), fbm(p.xz * 0.01));
@@ -252,6 +282,10 @@ void fragment() {
 				alb = mix(alb, vec3(0.06, 0.055, 0.05), burnt * soot * 0.85);
 			}
 			ALBEDO = tv_light_at(alb, wnrm, dist, wpos);
+			int tg = int(vtag + 0.5);
+			if (tg == 24 || (tg == 4 && wnrm.y > 0.6)) {
+				ALBEDO += sun_glint(wpos, wnrm, normalize(CAMERA_POSITION_WORLD - wpos), 60.0) * (1.0 - tv_haze(dist));
+			}
 			if (night > 0.05 && facade) {
 				// lit rooms after dark, fewer as the grid fails; a few candles where it has
 				vec2 g2 = vec2(facade_u(wpos, wnrm) / 3.2, wpos.y / 3.4);

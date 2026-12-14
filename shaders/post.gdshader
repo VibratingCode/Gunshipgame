@@ -147,9 +147,16 @@ void fragment() {
 			sm += max(max(q.r, max(q.g, q.b)) - 0.9, 0.0);
 		}
 		rgb += vec3(1.0, 0.97, 0.92) * sm * 0.12 * sensor_k;
+		// the camera's exposure and tone curve: open up the mid-tones, hold the blacks, roll the
+		// highlights off instead of clipping them
+		rgb = max(rgb, vec3(0.0));
+		rgb = rgb * (2.51 * rgb + 0.03) / (rgb * (2.43 * rgb + 0.59) + 0.14) / 0.9;
 		float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
-		rgb = mix(vec3(luma), rgb, 1.12);
-		rgb = (rgb - 0.5) * 1.06 + 0.5 - agc * 0.35;
+		rgb = mix(vec3(luma), rgb, 1.3);
+		rgb = mix(rgb, rgb * rgb * (3.0 - 2.0 * rgb), 0.3);
+		// shadows lean cool, sunlit ground warm
+		rgb *= mix(vec3(0.95, 0.99, 1.06), vec3(1.04, 1.0, 0.95), smoothstep(0.12, 0.75, luma));
+		rgb -= agc * 0.35;
 		rgb += vec3(n * noise_amt * 0.45);
 		rgb += vec3(flash);
 		rgb = mix(rgb, vec3(1.0), clamp(whiteout * (0.85 + 0.3 * streak), 0.0, 1.0));
@@ -173,6 +180,10 @@ void fragment() {
 		float b4 = textureLod(screen_tex, uv, 5.0).r;
 		float h = mix(c, s1, 0.2);
 		h += (c - s1) * 0.35;
+		// detail enhancement, as a real imager does it: lift what differs from its surroundings,
+		// so the texture of the ground and the edges of things stand out of a flat scene
+		float b3 = textureLod(screen_tex, uv, 4.0).r;
+		h += clamp(c - b3, -0.12, 0.12) * 0.38;
 		h += max(b2 - 0.6, 0.0) * 0.55 + max(b4 - 0.5, 0.0) * 0.45;
 		// automatic gain control: a big flash drags the gain down and flattens the picture, and
 		// the AGC claws it back over the next few seconds

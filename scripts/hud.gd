@@ -14,6 +14,9 @@ const LOADOUT := 5
 const SLOT_KEYS := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "="]
 const PERK_STATE := 6
 const Perks = preload("res://scripts/perks.gd")
+const Campaign = preload("res://scripts/campaign.gd")
+const VEHICLE_STATE := 7
+const DIFFICULTY_STATE := 8
 const CONTROLS := [
 	"MOUSE / ARROWS  slew sensor     LMB  fire (hold: charge / consent)     RMB / Z  zoom step     WHEEL  zoom",
 	"T / MMB  point track + auto lead     TAB  tactical map     C  orbit over sensor point     H  orbit home     X  IR / TV",
@@ -50,6 +53,10 @@ const HELP := [
 	["V", "HUD declutter: full / minimal / clean"],
 	["Esc", "Pause and settings (dev farm switch, reset all progress)"],
 	["F9", "Dev: zombie farm on/off (10,000 dummies that stand still to be shot)"],
+	["THE INFECTED", ""],
+	["Volatiles", "Swollen and glowing white: kill one and it bursts, and takes the pack around it along"],
+	["Husks", "Stone cold: nearly invisible on the IR. Switch to the colour TV (X) to see them"],
+	["Kill streaks", "Keep killing: each streak tier pays +5% requisition. Four seconds without a kill ends it"],
 ]
 
 var main
@@ -136,8 +143,76 @@ func proj(p: Vector3) -> Vector2:
 	return main.cam.unproject_position(p) / S
 
 
+var rp_show := -1.0
+var rp_gain_t := -100.0
+
+
 func _process(dt: float) -> void:
 	glitch = maxf(0.0, glitch - dt)
+	if main == null:
+		return
+	# the requisition readout counts up to what you've earned instead of jumping to it
+	var rp := float(main.rp)
+	if rp_show < 0.0 or rp < rp_show:
+		rp_show = rp
+	elif rp > rp_show:
+		rp_gain_t = main.real_t
+		rp_show = minf(rp, rp_show + maxf((rp - rp_show) * 6.0, 40.0) * dt)
+
+
+## Kill feedback: the hit marker on the reticle, the running streak, and the big callout line.
+func _feel(sz: Vector2, c: Vector2) -> void:
+	var now: float = main.real_t
+	# hit marker: four ticks snap in around the crosshair and close up
+	var ha: float = now - float(main.hit_t)
+	if ha < 0.22:
+		var k: int = main.hit_k
+		var f := ha / 0.22
+		var big := clampf(log(float(k) + 1.0) / 5.0, 0.0, 1.0)
+		var r0 := lerpf(15.0, 9.0, f) + big * 10.0
+		var r1 := r0 + 7.0 + big * 9.0
+		var col := Color(ACCENT if k >= 25 else FG, 1.0 - f * f)
+		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			ln(c + d * r0 * 0.7071, c + d * r1 * 0.7071, col, 2.0 + big * 1.5)
+	# the streak, on the left between the flight block and the wave block
+	var streak: int = main.streak
+	if streak >= 10 and main.hud_mode == 0:
+		var x := 56.0
+		# in the A-10 the speed and throttle block sits at mid-height, so drop below it
+		var y := sz.y * 0.5 + (120.0 if main.mode == "cas" else -16.0)
+		var tier: int = main.streak_tier
+		var left := clampf(1.0 - (now - float(main.streak_t)) / float(main.STREAK_HOLD), 0.0, 1.0)
+		var fresh := clampf(1.0 - (now - float(main.streak_t)) / 0.18, 0.0, 1.0)
+		var col := ACCENT if tier > 0 else FG
+		txt(Vector2(x, y), "STREAK", Color(col, 0.75), 12, 0, font_b)
+		txt(Vector2(x, y + 30.0), commas(streak), col, 28 + int(fresh * 6.0), 0, font_b)
+		if tier > 0:
+			txt(Vector2(x, y + 50.0), "%s  //  +%d%% RP" % [String(main.STREAK_NAMES[tier - 1]), tier * 5], col, 12, 0, font_b)
+		var nxt := -1
+		for th: int in main.STREAK_AT:
+			if streak < th:
+				nxt = th
+				break
+		if nxt > 0:
+			txt(Vector2(x + 180.0, y), "NEXT %s" % commas(nxt), DIM, 11, 2)
+		draw_rect(Rect2(Vector2(x, y + 58.0), Vector2(180.0, 3.0)), Color(0, 0, 0, 0.6))
+		draw_rect(Rect2(Vector2(x, y + 58.0), Vector2(180.0 * left, 3.0)), WARN if left < 0.3 else col)
+	# the callout: slams in big, settles, fades
+	var co: Dictionary = main.callout
+	if not co.is_empty():
+		var age: float = now - float(co["t"])
+		if age < 2.4:
+			var pop := 1.0 - clampf(age / 0.14, 0.0, 1.0)
+			var a := clampf((2.4 - age) / 0.6, 0.0, 1.0)
+			var rank: int = co["rank"]
+			var fs := 26 + mini(rank, 6) * 3
+			var y := sz.y * 0.69
+			txt(Vector2(c.x, y), String(co["text"]), Color(ACCENT, a), int(fs * (1.0 + pop * 0.7)), 1, font_b)
+			if age > 0.1:
+				txt(Vector2(c.x, y + 22.0), String(co["sub"]), Color(FG, a * clampf((age - 0.1) / 0.15, 0.0, 1.0)), 14, 1, font_b)
+			# a rule that shoots out from under it
+			var wide := minf(age / 0.25, 1.0) * (120.0 + fs * 4.0)
+			draw_rect(Rect2(Vector2(c.x - wide, y + 6.0), Vector2(wide * 2.0, 2.0)), Color(ACCENT, a * 0.8))
 
 
 func _draw() -> void:
@@ -156,6 +231,9 @@ func _draw() -> void:
 			return
 		off = Vector2(randf_range(-12, 12), randf_range(-6, 6)) * minf(glitch, 1.0)
 	draw_set_transform(off, 0.0, Vector2(S, S))
+	if st == VEHICLE_STATE or st == DIFFICULTY_STATE:
+		_pick_screen(sz, st == VEHICLE_STATE)
+		return
 	if st == ARMORY or st == LOADOUT:
 		_menu(sz, st == LOADOUT)
 		if not main.unlock_card.is_empty():
@@ -172,6 +250,7 @@ func _draw() -> void:
 			_popups()
 			_banner(sz)
 			_killfeed(sz)
+			_feel(sz, c)
 		main.missions.draw_story(self, sz)
 	elif st != TITLE:
 		_reticle(c)
@@ -185,6 +264,7 @@ func _draw() -> void:
 			_banner(sz)
 			_nuke_panel(sz, c)
 			_pip_frame()
+			_feel(sz, c)
 		if mode == 0:
 			_frame(sz)
 			_left(sz)
@@ -400,6 +480,10 @@ func _left(sz: Vector2) -> void:
 	txt(Vector2(x + 200, y), "%s  //  %s" % [main.clock_text(), main.weather_name()], WARN if (night and main.tv_mode) else DIM, 14, 0, font_b)
 	if night and main.tv_mode and fmod(main.real_t, 1.6) < 1.1:
 		txt(Vector2(x + 200, y - 20), "LOW LIGHT: SWITCH TO IR", WARN, 12, 0, font_b)
+	# husks are cold: the IR can't pick them out, so say how many it's missing
+	var husks: int = main.horde.husk_alive
+	if husks > 0 and not main.tv_mode:
+		txt(Vector2(x + 200, y - 20), "%s HUSKS  //  COLD ON IR  [%s] TV" % [commas(husks), main.key_name("sensor")], ACCENT, 12, 0, font_b)
 	txt(Vector2(x, y + 44), "ZOOM %.1fX" % (30.0 / fov))
 	if main.time_scale > 1.0:
 		txt(Vector2(x + 150, y + 44), "TIME x%d" % int(main.time_scale), WARN, 16, 0, font_b)
@@ -471,6 +555,33 @@ func _right(sz: Vector2) -> void:
 		if frac < 1.0:
 			draw_rect(Rect2(Vector2(x, ly + 3), Vector2((sz.x - 70.0 - x) * frac, 2)), Color(col, 0.8))
 	var yb := y + list.size() * rh + 4
+	# mastery of the selected system, and the one thing it does that the others do not
+	if cw.has("rung"):
+		var lvl: int = ars.level_of(cw)
+		var goal: int = ars.level_goal(cw)
+		var xp: int = ars.xp_of(cw)
+		var note_hot := 0.0
+		if not main.mastery_note.is_empty() and String(main.mastery_note["id"]) == String(cw["id"]):
+			note_hot = clampf(1.0 - (main.real_t - float(main.mastery_note["t"])) / 3.0, 0.0, 1.0)
+		var mcol := (GOOD if lvl >= 3 else ACCENT).lerp(Color.WHITE, note_hot * 0.7)
+		for i in 5:
+			var pr := Rect2(Vector2(x + i * 13.0, yb + 2), Vector2(10, 9))
+			if i < lvl:
+				draw_rect(pr, mcol)
+			else:
+				draw_rect(pr, Color(mcol, 0.5), false, 1.0)
+		var ms := "MASTERED" if goal < 0 else "LVL %d   %s / %s%s" % [lvl, commas(xp), commas(goal), "  TO QUALIFY" if lvl == 2 else ""]
+		txt(Vector2(x + 74, yb + 11), ms, mcol, 12, 0, font_b)
+		if goal > 0:
+			var g0 := 0.0 if lvl == 0 else float(ars.LEVEL_AT[lvl - 1]) * float(ars.qual_kills(cw))
+			bar(Rect2(Vector2(x + 250, yb + 3), Vector2(sz.x - 62.0 - (x + 250), 6)), clampf((float(xp) - g0) / maxf(float(goal) - g0, 1.0), 0.0, 1.0), mcol)
+		yb += 18
+		if ars.SIG.has(String(cw["id"])):
+			var sg: Array = ars.SIG[String(cw["id"])]
+			txt(Vector2(x, yb + 11), String(sg[0]), ACCENT, 12, 0, font_b)
+			yb += 16
+			draw_multiline_string(font, Vector2(x, yb + 10), String(sg[1]), HORIZONTAL_ALIGNMENT_LEFT, sz.x - 56.0 - x, 11, 2, DIM)
+			yb += 30
 	var rprice: int = ars.restock_price(cw)
 	if rprice > 0:
 		var afford: bool = main.rp >= rprice
@@ -502,10 +613,12 @@ func _bottom(sz: Vector2) -> void:
 	var in_day: int = ((maxi(main.wave, 1) - 1) % day_len) + 1
 	txt(Vector2(x, y), "DAY %d   WAVE %d  (%d/%d)" % [main.day(), main.wave, in_day, day_len], FG, 18, 0, font_b)
 	txt(Vector2(x, y + 24), "CONTACTS %s" % commas(contacts))
-	txt(Vector2(x, y + 44), "KIA      %s" % commas(main.kills))
+	var kia_hot := clampf(1.0 - (main.real_t - float(main.streak_t)) / 0.25, 0.0, 1.0)
+	txt(Vector2(x, y + 44), "KIA      %s" % commas(main.kills), FG.lerp(ACCENT, kia_hot))
 	var at_wall: int = h.arrived_count
 	txt(Vector2(x, y + 64), "AT WALL  %s" % commas(at_wall), WARN if at_wall > 0 else FG)
-	txt(Vector2(x, y + 88), "REQ %s RP" % commas(main.rp), GOOD, 15, 0, font_b)
+	var rp_hot := clampf(1.0 - (main.real_t - rp_gain_t) / 0.3, 0.0, 1.0)
+	txt(Vector2(x, y + 88), "REQ %s RP" % commas(int(round(rp_show))), GOOD.lerp(Color.WHITE, rp_hot * 0.6), 15 + int(rp_hot * 2.0), 0, font_b)
 	# what we're saving for: the pinned system, or the cheapest next rung
 	var goal: Dictionary = main.next_goal()
 	if not goal.is_empty():
@@ -527,6 +640,12 @@ func _bottom(sz: Vector2) -> void:
 	var col := FG if integ > 35.0 else WARN
 	txt(Vector2(x, y + 114), "%s %d%%   //   POP %s" % [String(main.refuge_name), int(ceil(integ)), commas(int(main.population))], col)
 	bar(Rect2(Vector2(x, y + 122), Vector2(240, 10)), integ / 100.0, col)
+	# our own aircraft: only worth the ink once something has hit it or is trying to
+	var af: float = main.threats.airframe
+	if af < 100.0 or not main.threats.globs.is_empty():
+		var acol := FG if af > 35.0 else WARN
+		txt(Vector2(x + 262, y + 114), "AIRFRAME %d%%" % int(ceil(af)), acol, 12)
+		bar(Rect2(Vector2(x + 262, y + 122), Vector2(120, 10)), af / 100.0, acol)
 	# the approach: how far out the leading edge is and how long until it reaches the wall
 	var nr: float = h.nearest_r
 	if nr < 100000.0 and at_wall == 0:
@@ -539,7 +658,37 @@ func _bottom(sz: Vector2) -> void:
 		if s >= 0 and fmod(main.real_t, 0.8) < 0.5:
 			txt(Vector2(sz.x * 0.5, 104.0), "BREACH  //  %s WALL" % String(main.SECTORS[s]), WARN, 22, 1, font_b)
 	if not main.wave_active and main.wave > 0 and main.state == PLAYING and main.intermission > 0.0:
-		txt(Vector2(sz.x * 0.5, 140.0), "NEXT WAVE IN %d" % int(ceil(main.intermission)), FG, 20, 1, font_b)
+		var left := int(ceil(main.intermission))
+		if main.prep:
+			txt(Vector2(sz.x * 0.5, 100.0), "PREP  %d:%02d  //  [%s] ARMORY  //  [ENTER] START WAVE %d" % [left / 60, left % 60, String(main.key_name("armory")), main.wave + 1], ACCENT if left > 15 else WARN, 20, 1, font_b)
+			_forecast_line(Vector2(sz.x * 0.5, 124.0), 14, 1)
+		else:
+			txt(Vector2(sz.x * 0.5, 140.0), "NEXT WAVE IN %d" % left, FG, 20, 1, font_b)
+	# the two choices this sortie is flown under
+	txt(Vector2(x, y - 70 if main.dev_farm else y - 48), "%s  //  %s" % [String(main.vehicle["name"]), String(main.difficulty["name"])], DIM, 12, 0, font_b)
+	if main.wave_active and main.boss_count(main.wave) > 0:
+		txt(Vector2(x + 250, y), "BOSS WAVE", WARN, 14, 0, font_b)
+	elif main.wave > 0:
+		var bi: int = int(main.forecast()["boss_in"]) + (1 if main.wave_active else 0)
+		txt(Vector2(x + 250, y), "BOSS IN %d" % bi if bi > 0 else "BOSS WAVE NEXT", DIM if bi > 0 else WARN, 12)
+
+
+## What's known about the next wave, on one line.
+func _forecast_line(p: Vector2, fsize: int, align: int) -> void:
+	var f: Dictionary = main.forecast()
+	var s := "WAVE %d  //  ~%s CONTACTS" % [int(f["wave"]), commas(int(f["size"]))]
+	var nb := int(f["bosses"])
+	if nb > 0:
+		s += "  //  BOSS WAVE x%d" % nb
+	var col := WARN if nb > 0 else FG
+	var ev := String(f["event"])
+	if ev != "":
+		s += "  //  FORECAST: %s" % ev
+		if nb == 0:
+			col = GOOD if f["kind"] == "good" else (WARN if f["kind"] == "bad" else ACCENT)
+	else:
+		s += "  //  FORECAST: NOTHING UNUSUAL"
+	txt(p, s, col, fsize, align, font_b)
 
 
 ## Radar: a 3.2 km plan view centred on the refuge, rotated so the sensor's look direction
@@ -990,6 +1139,8 @@ func _settings_panel(sz: Vector2, c: Vector2) -> void:
 				["ANTI-ALIASING", "OFF" if int(main.msaa) == 0 else "MSAA %dX" % int(main.msaa), "gfx:msaa", "gfx:msaa"],
 				["MAX INFECTED ALIVE", String(caps.get(int(main.horde_cap), str(main.horde_cap))), "gfx:cap-", "gfx:cap+"],
 				["WEATHER ON THE LENS", "ON" if main.weather_fx else "OFF", "gfx:wx", "gfx:wx"],
+				["SHADOWS", "ON" if main.shadows_on else "OFF", "gfx:shadow", "gfx:shadow"],
+				["EXPLOSION DETAIL", ["LOW", "NORMAL", "HIGH"][int(main.fx_level)], "gfx:fx-", "gfx:fx+"],
 			])
 			_wrap(Vector2(panel.position.x + 60, y + 24), "Render scale below 100% uses AMD FSR upscaling. Lower the infected cap if the late waves stutter: the spawner holds the rest of the wave back until there's room.", panel.size.x - 120.0, 13, Color(FG, 0.55))
 		3:
@@ -1040,7 +1191,7 @@ func _unlock_card(sz: Vector2, c: Vector2) -> void:
 	var sweep := fmod(age * 0.6, 1.0)
 	draw_rect(Rect2(Vector2(-200 + (sz.x + 400) * sweep, 0), Vector2(160, sz.y)), Color(ACCENT, 0.05 * ez))
 	var cw := 860.0
-	var ch := 470.0
+	var ch := 500.0
 	var r := Rect2(c - Vector2(cw, ch) * 0.5 + Vector2(0, 40.0 * (1.0 - ez)), Vector2(cw, ch))
 	draw_rect(r, Color(0.03, 0.04, 0.05, 0.97 * ez))
 	draw_rect(Rect2(r.position, Vector2(cw, 4)), ACCENT)
@@ -1060,6 +1211,10 @@ func _unlock_card(sz: Vector2, c: Vector2) -> void:
 	# how it stacks up against the rung below
 	var prev: Dictionary = ars.prev_of(w)
 	var by := y + 160.0
+	if ars.SIG.has(String(w["id"])):
+		var sg: Array = ars.SIG[String(w["id"])]
+		ui_txt(Vector2(x, by), "%s  //  %s" % [String(sg[0]), String(sg[1])], Color(ACCENT, ez), 14, 0, true)
+		by += 28.0
 	if not prev.is_empty() and cat <= 3:
 		var f0: float = ars.firepower(prev)
 		var f1: float = ars.firepower(w)
@@ -1097,7 +1252,7 @@ func _unlock_card(sz: Vector2, c: Vector2) -> void:
 		ui_txt(Vector2(x, ny), "THE TOP OF THE %s LADDER. THERE IS NOTHING BIGGER." % String(ars.CATS[cat]), Color(WARN, ez), 15, 0, true)
 	else:
 		ui_txt(Vector2(x, ny), "NEXT UP:  %s" % String(nx["name"]), Color(FG, 0.85 * ez), 16, 0, true)
-		ui_txt(Vector2(x, ny + 22), "%s RP" % commas(int(nx["price"])), Color(ACCENT, 0.8 * ez), 13, 0, true)
+		ui_txt(Vector2(x, ny + 22), "%s RP  //  QUALIFY ON THIS ONE FIRST: %s KILLS WITH IT" % [commas(int(nx["price"])), commas(ars.qual_kills(w))], Color(ACCENT, 0.8 * ez), 13, 0, true)
 	if age > 0.6 and fmod(main.real_t, 1.2) < 0.85:
 		ui_txt(Vector2(r.end.x - 36, ny + 22), "CLICK TO CONTINUE", Color(FG, 0.6), 13, 2, true)
 
@@ -1151,13 +1306,33 @@ func _markers(sz: Vector2, c: Vector2) -> void:
 
 
 ## Everything in flight or on the clock: bombs, rods, fire missions, the satellite, the minefields.
+func _threats(cam: Camera3D, sz: Vector2, c: Vector2) -> void:
+	var th = main.threats
+	var soon := INF
+	for g: Dictionary in th.globs:
+		_mark(cam, g["p"], "INCOMING", sz, c, true, WARN)
+		soon = minf(soon, float(g["t0"]) + float(g["T"]) - float(main.t))
+	if soon < INF and fmod(float(main.real_t), 0.4) < 0.3:
+		txt(c + Vector2(0, -170), "INCOMING  //  %.1f S  //  CHANGE SPEED OR ALTITUDE" % maxf(soon, 0.0), WARN, 18, 1, font_b)
+	if float(th.jam) > 0.05:
+		txt(c + Vector2(0, 150), "SENSOR INTERFERENCE  //  AIM IS WANDERING", WARN, 14, 1, font_b)
+	for b: Dictionary in main.horde.bosses:
+		var def: Dictionary = b["def"]
+		if def.has("ward") and th.state.has(int(b["i"])):
+			var sh := float(th.state[int(b["i"])]["shield"])
+			var top: Vector3 = b["pos"]
+			_mark(cam, top + Vector3.UP * float(def["ward"]), "DOME %d%%" % int(ceil(sh)) if sh > 0.0 else "DOME DOWN", sz, c, false, WARN if sh > 0.0 else GOOD)
+
+
 func _ordnance(sz: Vector2, c: Vector2) -> void:
 	var cam: Camera3D = main.cam
+	_threats(cam, sz, c)
 	var ars = main.arsenal
 	var y := 296.0
 	var ev: String = main.event_text()
 	if ev != "":
-		txt(Vector2(sz.x * 0.5, y), ev, GOOD, 17, 1, font_b)
+		var ek := String(main.event_def.get("kind", "good"))
+		txt(Vector2(sz.x * 0.5, y), ev, GOOD if ek == "good" else (WARN if ek == "bad" else ACCENT), 17, 1, font_b)
 		y += 24.0
 	# ground operations: the survivors waiting on the dustoff, the convoy fighting its way in
 	var ops = main.ops
@@ -1342,6 +1517,8 @@ func _edge_blocks(sz: Vector2) -> Array[Rect2]:
 	out.append(Rect2(40.0, sz.y - 222.0, 370.0, 187.0))
 	out.append(Rect2(sz.x - 452.0, 55.0, 412.0, n * 22.0 + 90.0))
 	out.append(Rect2(sz.x - 250.0, sz.y - 320.0, 230.0, 300.0))
+	if int(main.streak) >= 10:
+		out.append(Rect2(40.0, sz.y * 0.5 - 34.0, 220.0, 84.0))
 	return out
 
 
@@ -1384,9 +1561,15 @@ func _popups() -> void:
 		var pos: Vector3 = p["pos"]
 		if cam.is_position_behind(pos):
 			continue
-		var s := proj(pos) + Vector2(0, -age * 34.0)
 		var big: bool = p["big"]
-		txt(s, String(p["text"]), Color(FG, 1.0 - age / 1.6), 26 if big else 16, 1, font_b)
+		# the number pops out of the hit, overshoots, settles and drifts up; bigger kills, bigger numbers
+		var k: int = p.get("k", 0)
+		var fsz := (26.0 if big else 16.0) + clampf(log(maxf(float(k), 1.0)) * 2.2 - 6.0, 0.0, 16.0)
+		var pop := 1.0 + 0.6 * maxf(0.0, 1.0 - age / 0.13)
+		var rise := 34.0 * (1.0 - exp(-age * 2.2)) * 1.4
+		var s := proj(pos) + Vector2(0, -rise)
+		var pc := ACCENT if k >= 150 else FG
+		txt(s, String(p["text"]), Color(pc, clampf((1.6 - age) / 0.5, 0.0, 1.0)), int(fsz * pop), 1, font_b)
 
 
 func _banner(sz: Vector2) -> void:
@@ -1420,15 +1603,22 @@ func _menu(sz: Vector2, preflight: bool) -> void:
 	var w := minf(1180.0, sz.x - 60.0)
 	var x0 := (sz.x - w) * 0.5
 	var y0 := 34.0
-	var title := "PRE-SORTIE LOADOUT  //  %s" % String(main.world["name"]) if preflight else "ARMORY  //  REQUISITION"
-	txt(Vector2(x0, y0 + 26), title, FG, 26, 0, font_b)
+	var title := "3  LOADOUT  //  %s  //  %s" % [String(main.vehicle["name"]), String(main.difficulty["name"])] if preflight else "ARMORY  //  %s" % String(main.vehicle["name"])
+	var in_prep: bool = not preflight and main.prep
+	if in_prep:
+		var left := int(ceil(main.intermission))
+		title = "PREP  %d:%02d  //  %s" % [left / 60, left % 60, String(main.vehicle["name"])]
+	txt(Vector2(x0, y0 + 26), title, (WARN if int(ceil(main.intermission)) <= 15 else ACCENT) if in_prep else FG, 26, 0, font_b)
 	txt(Vector2(x0 + w, y0 + 26), "%s RP" % commas(main.rp), GOOD, 26, 2, font_b)
 	txt(Vector2(x0 + w, y0 + 48), "%s  //  LIFETIME %s RP" % [String(main.rank_name()), commas(main.rp_total)], DIM, 13, 2)
 	var nslots: int = ars.slots()
-	var sub := "Choose up to %d systems for this sortie. Everything you own carries across every AO." % nslots
+	var sub := "Choose up to %d systems. Once you launch, the loadout only changes in the two minutes between waves." % nslots
 	if not preflight:
-		sub = "WAVE %d CLEARED. Spend, swap the loadout, then deploy." % main.wave if main.armory_after_wave else "Sortie paused. The horde waits for no one."
-	txt(Vector2(x0, y0 + 50), sub, DIM, 13)
+		sub = "Sortie paused. The horde waits for no one."
+	if in_prep:
+		_forecast_line(Vector2(x0, y0 + 50), 13, 0)
+	else:
+		txt(Vector2(x0, y0 + 50), sub, DIM, 13)
 
 	# the aircraft's weapon stations
 	var sy := y0 + 66.0
@@ -1490,22 +1680,30 @@ func _menu(sz: Vector2, preflight: bool) -> void:
 		var cols := 1 if rows.size() * rh <= sz.y - ry - 100.0 else 2
 		var per_col := ceili(rows.size() / float(cols))
 		var colw := (w - (cols - 1) * 10.0) / cols
-		var hover := ""
+		var hover_row := {}
 		for i in rows.size():
 			var row: Dictionary = rows[i]
 			var r := Rect2(Vector2(x0 + (i / per_col) * (colw + 10.0), ry + (i % per_col) * rh), Vector2(colw, rh - 5))
 			_armory_row(row, r, mouse)
-			if cols > 1 and r.has_point(mouse):
-				hover = "%s  -  %s" % [String(row["name"]), String(row["desc"])]
-		if cols > 1:
-			txt(Vector2(x0 + w * 0.5, ry + per_col * rh + 14.0), hover if hover != "" else "Hover a system for its full description.", FG if hover != "" else DIM, 13, 1)
+			if r.has_point(mouse):
+				hover_row = row
+		txt(Vector2(x0 + w * 0.5, ry + per_col * rh + 14.0), "Point at a system to read all of it.", DIM, 13, 1)
+		if not hover_row.is_empty():
+			_armory_card(hover_row, mouse, sz)
 
-	var label := "LAUNCH SORTIE  [ENTER]" if preflight else "DEPLOY  [SPACE]"
+	var label := "LAUNCH SORTIE  [ENTER]" if preflight else ("START WAVE %d  [ENTER]" % (main.wave + 1) if in_prep else "DEPLOY  [SPACE]")
 	var dr := Rect2(Vector2(x0 + w * 0.5 - 150, sz.y - 70), Vector2(300, 44))
 	draw_rect(dr, Color(1, 1, 1, 0.22 if dr.has_point(mouse) else 0.1))
 	draw_rect(dr, FG, false, 2.0)
 	txt(Vector2(dr.get_center().x, dr.position.y + 29), label, FG, 18, 1, font_b)
-	buttons.append([dr, "launch" if preflight else "deploy"])
+	buttons.append([dr, "launch" if preflight else ("start_wave" if in_prep else "deploy")])
+	if in_prep:
+		# out of the armory without starting the wave: fly, look at the map, come back
+		var lr := Rect2(Vector2(dr.position.x - 244, dr.position.y), Vector2(220, 44))
+		draw_rect(lr, Color(1, 1, 1, 0.14 if lr.has_point(mouse) else 0.05))
+		draw_rect(lr, DIM, false, 1.0)
+		txt(Vector2(lr.get_center().x, lr.position.y + 28), "LOOK AROUND  [%s]" % String(main.key_name("armory")), FG, 14, 1, font_b)
+		buttons.append([lr, "deploy"])
 	# top up everything aboard in one go
 	var all_price: int = ars.restock_all_price()
 	if all_price > 0:
@@ -1625,6 +1823,41 @@ func _perk_screen(sz: Vector2) -> void:
 		draw_multiline_string(font, Vector2(c.x - 450, sz.y - 90), "THIS SORTIE:  " + ",  ".join(names), HORIZONTAL_ALIGNMENT_CENTER, 900, 13, 3, DIM)
 
 
+## The whole of a system, on a card by the pointer: the rows only have room for a line of it.
+func _armory_card(row: Dictionary, mouse: Vector2, sz: Vector2) -> void:
+	var ars = main.arsenal
+	var cw := 470.0
+	var pad := 14.0
+	var tw := cw - pad * 2.0
+	var desc := String(row["desc"])
+	var dh := font.get_multiline_string_size(desc, HORIZONTAL_ALIGNMENT_LEFT, tw, 15).y
+	var sg: Array = ars.SIG.get(String(row["id"]), [])
+	var sh := 0.0
+	if not sg.is_empty():
+		sh = 30.0 + font.get_multiline_string_size(String(sg[1]), HORIZONTAL_ALIGNMENT_LEFT, tw, 14).y
+	var why := String(row.get("why", "")) if String(row["status"]) == "LOCKED" else ""
+	var hh := 40.0 + dh + sh + (26.0 if why != "" else 0.0) + pad
+	var p := mouse + Vector2(22, 18)
+	if p.x + cw > sz.x - 12.0:
+		p.x = mouse.x - cw - 22.0
+	if p.y + hh > sz.y - 12.0:
+		p.y = sz.y - 12.0 - hh
+	var r := Rect2(p, Vector2(cw, hh))
+	draw_rect(r, Color(0.02, 0.03, 0.03, 0.96))
+	draw_rect(r, ACCENT, false, 1.5)
+	txt(p + Vector2(pad, 26), String(row["name"]), ACCENT, 16, 0, font_b)
+	var y := p.y + 34.0
+	draw_multiline_string(font, Vector2(p.x + pad, y + 16.0), desc, HORIZONTAL_ALIGNMENT_LEFT, tw, 15, -1, FG)
+	y += dh + 10.0
+	if not sg.is_empty():
+		draw_rect(Rect2(Vector2(p.x + pad, y), Vector2(tw, 1)), Color(1, 1, 1, 0.15))
+		txt(Vector2(p.x + pad, y + 20.0), "SIGNATURE  //  %s" % String(sg[0]), GOOD, 12, 0, font_b)
+		draw_multiline_string(font, Vector2(p.x + pad, y + 40.0), String(sg[1]), HORIZONTAL_ALIGNMENT_LEFT, tw, 14, -1, FG)
+		y += sh
+	if why != "":
+		txt(Vector2(p.x + pad, y + 18.0), why, WARN, 12, 0, font_b)
+
+
 func _armory_row(row: Dictionary, r: Rect2, mouse: Vector2) -> void:
 	var status: String = row["status"]
 	var restock := int(row.get("restock", 0))
@@ -1664,10 +1897,19 @@ func _armory_row(row: Dictionary, r: Rect2, mouse: Vector2) -> void:
 		txt(r.position + Vector2(tag_x, 18), "EQUIPPED", GOOD, 11, 0, font_b)
 	elif is_next:
 		txt(r.position + Vector2(tag_x, 18), "NEXT", ACCENT, 11, 0, font_b)
+	# mastery: the level, and how far it is from qualifying for the rung above
+	if status == "OWNED" and row.has("rung"):
+		var lvl := int(row.get("level", 0))
+		var xp := int(row.get("xp", 0))
+		var q := maxi(int(row.get("qual", 1)), 1)
+		var mt := "MASTERED" if lvl >= 5 else ("LVL %d  QUALIFIED" % lvl if lvl >= 3 else "LVL %d  %s / %s TO QUALIFY" % [lvl, commas(xp), commas(q)])
+		txt(Vector2(r.end.x - 176.0, r.position.y + 36), mt, GOOD if lvl >= 3 else ACCENT, 11, 2, font_b)
+		draw_rect(Rect2(r.position + Vector2(48, r.size.y - 3), Vector2(220, 2)), Color(1, 1, 1, 0.1))
+		draw_rect(Rect2(r.position + Vector2(48, r.size.y - 3), Vector2(220 * clampf(float(xp) / float(q), 0.0, 1.0), 2)), GOOD if lvl >= 3 else ACCENT)
 	var desc := String(row["desc"])
 	if status == "LOCKED":
-		desc = "LOCKED: own the %s first.  %s" % [String(row.get("prev_name", "rung below")), desc]
-	var max_chars := int((r.size.x - 48.0 - 170.0) / 6.8)
+		desc = "%s  %s" % [String(row.get("why", "LOCKED.")), desc]
+	var max_chars := int((r.size.x - 48.0 - (350.0 if (status == "OWNED" and row.has("rung")) else 170.0)) / 6.8)
 	if desc.length() > max_chars:
 		desc = desc.substr(0, maxi(max_chars - 3, 8)) + "..."
 	txt(r.position + Vector2(48, 36), desc, Color(col, col.a * 0.8), 12)
@@ -1719,18 +1961,19 @@ func _loadout_rows(area: Rect2, mouse: Vector2) -> void:
 	var small := th < 40.0
 	for cat in cols:
 		var x := area.position.x + cat * (cw + 6.0)
-		txt(Vector2(x + cw * 0.5, area.position.y + 12), String(ars.CATS[cat]), DIM, 11, 1, font_b)
+		var cat_ok: bool = ars.allowed_cats.is_empty() or cat in ars.allowed_cats
+		txt(Vector2(x + cw * 0.5, area.position.y + 12), String(ars.CATS[cat]) if cat_ok else "WON'T FIT", DIM if cat_ok else Color(WARN, 0.7), 11, 1, font_b)
 		var y := area.position.y + 22.0
 		for wv in ars.in_category(cat):
 			var w: Dictionary = wv
 			var r := Rect2(Vector2(x, y), Vector2(cw, th))
-			var owned: bool = w["owned"]
+			var owned: bool = w["owned"] and cat_ok
 			var on: bool = ars.is_equipped(String(w["id"]))
 			var col := FG if on else (DIM if owned else Color(FG, 0.22))
 			draw_rect(r, Color(GOOD, 0.22) if on else Color(1, 1, 1, 0.1 if (owned and r.has_point(mouse)) else 0.03))
 			draw_rect(r, GOOD if on else (DIM if owned else Color(FG, 0.15)), false, 1.5 if on else 1.0)
 			txt(r.get_center() + Vector2(0, -2 if small else -3), String(w["short"]), col, 13 if small else 15, 1, font_b)
-			var sub := "EQUIPPED" if on else ("OWNED" if owned else ("#%d  %s RP" % [int(w["tier"]), commas(int(w["price"]))] if ars.unlocked(w) else "#%d  LOCKED" % int(w["tier"])))
+			var sub := "EQUIPPED" if on else ("ISSUED" if (owned and String(w["id"]) in main.issued) else "OWNED") if owned else ("HANGAR" if w["owned"] else ("#%d  %s RP" % [int(w["tier"]), commas(int(w["price"]))] if ars.unlocked(w) else "#%d  LOCKED" % int(w["tier"])))
 			txt(r.get_center() + Vector2(0, 11 if small else 14), sub, col, 9 if small else 10, 1)
 			if owned:
 				buttons.append([r, "eq:" + String(w["id"])])
@@ -1742,7 +1985,7 @@ func _loadout_rows(area: Rect2, mouse: Vector2) -> void:
 	if not cur.is_empty():
 		txt(Vector2(area.get_center().x, area.end.y + 4), "%s  -  %s" % [String(cur["name"]), String(cur["desc"])], FG, 13, 1)
 	else:
-		txt(Vector2(area.get_center().x, area.end.y + 4), "Click owned systems to load or unload them. Buy new ones on the category tabs.", DIM, 13, 1)
+		txt(Vector2(area.get_center().x, area.end.y + 4), "Click owned systems to load or unload them. The %s carries only the ladders that aren't struck out." % String(main.vehicle["name"]), DIM, 13, 1)
 
 func _overlay(sz: Vector2, c: Vector2, title: String, lines: Array) -> void:
 	draw_rect(Rect2(Vector2.ZERO, sz), Color(0, 0, 0, 0.55))
@@ -1755,6 +1998,153 @@ func _overlay(sz: Vector2, c: Vector2, title: String, lines: Array) -> void:
 	for l in CONTROLS:
 		txt(Vector2(c.x, y), String(l), DIM, 13, 1)
 		y += 22.0
+
+
+## Text wrapped to a width in the front-end sans; returns how tall it came out.
+func _wrap_h(p: Vector2, s: String, width: float, fsize: int, col: Color) -> float:
+	_wrap(p, s, width, fsize, col)
+	return font_ui.get_multiline_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, width, fsize).y
+
+
+const CAT_SHORT := ["GUNS", "CANNONS", "ROCKETS", "BOMBS", "SUPPORT", "EXPERIMENTAL", "STRATEGIC", "SHENANIGANS"]
+
+
+## Steps one and two of a deployment: the aircraft, then the difficulty. A row of cards, each
+## spelled out in full. Click a card to highlight it, click it again (or Enter) to take it.
+func _pick_screen(sz: Vector2, vehicles: bool) -> void:
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.01, 0.015, 0.02, 0.9))
+	var mouse := vmouse()
+	var list: Array = Campaign.VEHICLES if vehicles else Campaign.DIFFICULTIES
+	var sel: int = main.sel_vehicle if vehicles else main.sel_diff
+	var x0 := 56.0
+	var w := sz.x - 112.0
+	# where we are in the deployment
+	var steps := ["1  AIRCRAFT", "2  DIFFICULTY", "3  LOADOUT", "LAUNCH"]
+	var step_i := 0 if vehicles else 1
+	var bx := x0
+	for i in steps.size():
+		var scol := ACCENT if i == step_i else (GOOD if i < step_i else Color(FG, 0.35))
+		ui_txt(Vector2(bx, 46), String(steps[i]), scol, 13, 0, true)
+		bx += font_ui_b.get_string_size(String(steps[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14.0
+		if i < steps.size() - 1:
+			ui_txt(Vector2(bx, 46), ">", Color(FG, 0.3), 13)
+			bx += 22.0
+	ui_txt(Vector2(x0 + w, 46), "%s  //  %s" % [String(main.world["name"]), String(main.refuge_name)], Color(FG, 0.55), 13, 2)
+	ui_txt(Vector2(x0, 98), "SELECT YOUR AIRCRAFT" if vehicles else "SELECT THE DIFFICULTY", FG, 40, 0, true)
+	var sub := "This decides everything: how many weapons you carry, which ones will fit, how you fly and what you can survive. It is locked for the sortie." if vehicles \
+		else "How hard they come, what it pays, and whether anything is ever free. It is locked for the sortie."
+	ui_txt(Vector2(x0, 124), sub, Color(FG, 0.65), 15)
+	if not vehicles:
+		ui_txt(Vector2(x0 + w, 98), String(main.vehicle["name"]), ACCENT, 18, 2, true)
+		ui_txt(Vector2(x0 + w, 118), String(main.vehicle["role"]), Color(FG, 0.5), 12, 2)
+
+	var n := list.size()
+	var gap := 14.0
+	var cw := minf((w - (n - 1) * gap) / n, 360.0)
+	var total := n * cw + (n - 1) * gap
+	var cx0 := x0 + (w - total) * 0.5
+	var top := 150.0
+	var ch := sz.y - top - 96.0
+	for i in n:
+		var d: Dictionary = list[i]
+		var r := Rect2(Vector2(cx0 + i * (cw + gap), top), Vector2(cw, ch))
+		var on := i == sel
+		var hot := r.has_point(mouse)
+		draw_rect(r, Color(0, 0, 0, 0.6))
+		draw_rect(r, Color(ACCENT, 0.1) if on else Color(1, 1, 1, 0.07 if hot else 0.025))
+		draw_rect(r, ACCENT if on else Color(FG, 0.5 if hot else 0.2), false, 2.5 if on else 1.0)
+		if on:
+			draw_rect(Rect2(r.position, Vector2(cw, 4)), ACCENT)
+		var ix := r.position.x + 16.0
+		var iw := cw - 32.0
+		var y := r.position.y + 30.0
+		ui_txt(Vector2(r.end.x - 14, y - 6), "%d" % (i + 1), Color(FG, 0.35), 12, 2)
+		var body := FG if on else Color(FG, 0.78)
+		if vehicles:
+			ui_txt(Vector2(ix, y), String(d["name"]), FG, 19 if cw > 270.0 else 16, 0, true)
+			ui_txt(Vector2(ix, y + 20), String(d["role"]), ACCENT, 12, 0, true)
+			y += 44.0
+			y += _wrap_h(Vector2(ix, y), String(d["desc"]), iw, 13, Color(body, body.a * 0.85)) + 6.0
+			draw_line(Vector2(ix, y), Vector2(ix + iw, y), Color(FG, 0.15), 1.0)
+			y += 20.0
+			# the numbers
+			var sp: Array = d["speed"]
+			var al: Array = d["alt"]
+			var nums := [["STATIONS", "%d" % int(d["slots"])], ["FIELD MODS", "PICK 1 OF %d" % int(d["cards"])],
+				["SPEED", "%d-%d KT" % [int(float(sp[0]) * 1.944), int(float(sp[1]) * 1.944)]],
+				["ALTITUDE", "%s-%s FT" % [commas(int(float(al[0]) * 3.281 / 100.0) * 100), commas(int(float(al[1]) * 3.281 / 100.0) * 100)]]]
+			for nm in nums:
+				ui_txt(Vector2(ix, y), String(nm[0]), Color(FG, 0.45), 11, 0, true)
+				ui_txt(Vector2(ix + iw, y), String(nm[1]), body, 13, 2, true)
+				y += 19.0
+			ui_txt(Vector2(ix, y), "AIRFRAME", Color(FG, 0.45), 11, 0, true)
+			var af := float(d["airframe"])
+			bar(Rect2(Vector2(ix + iw - 110.0, y - 9.0), Vector2(110, 8)), af / 1.6, GOOD if af >= 1.0 else WARN)
+			y += 24.0
+			# what will fit
+			ui_txt(Vector2(ix, y), "CARRIES", Color(FG, 0.45), 11, 0, true)
+			y += 6.0
+			var cats: Array = d["cats"]
+			var tw := (iw - 6.0) * 0.5
+			for k in CAT_SHORT.size():
+				var tr := Rect2(Vector2(ix + (k % 2) * (tw + 6.0), y + (k / 2) * 21.0), Vector2(tw, 17))
+				var ok: bool = k in cats
+				draw_rect(tr, Color(GOOD, 0.16) if ok else Color(1, 1, 1, 0.03))
+				ui_txt(Vector2(tr.get_center().x, tr.position.y + 13), String(CAT_SHORT[k]), Color(GOOD, 0.95) if ok else Color(FG, 0.2), 10, 1, ok)
+				if not ok:
+					draw_line(Vector2(tr.position.x + 8, tr.get_center().y), Vector2(tr.end.x - 8, tr.get_center().y), Color(FG, 0.18), 1.0)
+			y += 4 * 21.0 + 16.0
+			for s in d["pros"]:
+				y += _wrap_h(Vector2(ix, y), "+  " + String(s), iw, 12, GOOD) + 3.0
+			y += 4.0
+			for s in d["cons"]:
+				y += _wrap_h(Vector2(ix, y), "-  " + String(s), iw, 12, WARN) + 3.0
+			var kit: Array = d["issue"]
+			var flown: int = int(main.loadouts.get(String(d["id"]), []).size())
+			var foot := "LAST LOADOUT: %d SYSTEMS" % flown if flown > 0 else ("ISSUED KIT ABOARD" if not kit.is_empty() else "")
+			if foot != "":
+				ui_txt(Vector2(ix, r.end.y - 14), foot, Color(FG, 0.4), 10, 0, true)
+		else:
+			var dcol: Color = [GOOD, FG, ACCENT, WARN][clampi(i, 0, 3)]
+			ui_txt(Vector2(ix, y + 6), String(d["name"]), dcol, 30, 0, true)
+			ui_txt(Vector2(ix, y + 28), String(d["tag"]), Color(dcol, 0.75), 12, 0, true)
+			y += 56.0
+			y += _wrap_h(Vector2(ix, y), String(d["desc"]), iw, 14, Color(body, body.a * 0.85)) + 10.0
+			draw_line(Vector2(ix, y), Vector2(ix + iw, y), Color(FG, 0.15), 1.0)
+			y += 24.0
+			for s in d["lines"]:
+				var bad: bool = String(s).begins_with("NO ") or String(s).contains("never")
+				y += _wrap_h(Vector2(ix, y), String(s), iw, 14, WARN if bad else body) + 8.0
+			y += 10.0
+			var mix: Array = d["mix"]
+			ui_txt(Vector2(ix, y), "WAVE EVENTS", Color(FG, 0.45), 11, 0, true)
+			y += 10.0
+			var mx := ix
+			var mcols := [GOOD, WARN, ACCENT]
+			for k in 3:
+				var mw := iw * float(mix[k])
+				draw_rect(Rect2(Vector2(mx, y), Vector2(mw - 2.0, 8)), mcols[k])
+				mx += mw
+			y += 24.0
+			ui_txt(Vector2(ix, y), "%d%% HELPFUL" % int(round(float(mix[0]) * 100.0)), GOOD, 11, 0, true)
+			ui_txt(Vector2(ix + iw * 0.5, y), "%d%% HARMFUL" % int(round(float(mix[1]) * 100.0)), WARN, 11, 1, true)
+			ui_txt(Vector2(ix + iw, y), "%d%% STRANGE" % int(round(float(mix[2]) * 100.0)), ACCENT, 11, 2, true)
+			ui_txt(Vector2(ix, r.end.y - 14), "x%.2f REQUISITION" % (1.0 + float((d["mods"] as Dictionary).get("rp", 0.0))), Color(FG, 0.55), 12, 0, true)
+		buttons.append([r, "pick:%d" % i])
+	# back, and on with it
+	var by := sz.y - 70.0
+	var back := Rect2(Vector2(x0, by), Vector2(180, 44))
+	draw_rect(back, Color(1, 1, 1, 0.14 if back.has_point(mouse) else 0.05))
+	draw_rect(back, DIM, false, 1.0)
+	ui_txt(Vector2(back.get_center().x, by + 29), "BACK  [ESC]", FG, 15, 1, true)
+	buttons.append([back, "pick:back"])
+	var go := Rect2(Vector2(x0 + w - 420.0, by), Vector2(420, 44))
+	draw_rect(go, Color(ACCENT, 0.3 if go.has_point(mouse) else 0.16))
+	draw_rect(go, ACCENT, false, 2.0)
+	var cur: Dictionary = list[sel]
+	ui_txt(Vector2(go.get_center().x, by + 29), "%s %s  [ENTER]" % ["FLY THE" if vehicles else "FIGHT AS A", String(cur["name"])], FG, 16, 1, true)
+	buttons.append([go, "pick:go"])
+	ui_txt(Vector2(sz.x * 0.5, by + 29), "A / D  OR CLICK TO CHOOSE", Color(FG, 0.4), 12, 1)
 
 
 ## Front-end text: the clean sans with a soft drop shadow instead of the HUD's heavy outline.
@@ -1987,6 +2377,7 @@ func _over(sz: Vector2, c: Vector2) -> void:
 		"Killed by Hawg gun runs     %s" % commas(main.a10_kills),
 		"Killed by the garrison      %s" % commas(main.horde.defender_kills),
 		"Biggest single impact       %s" % commas(main.best_multi),
+		"Longest kill streak         %s" % commas(main.streak_best),
 		"Nuclear weapons used        %d" % main.nukes_used,
 		"Requisition earned          %s" % commas(main.rp_total),
 	]

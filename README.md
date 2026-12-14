@@ -3,7 +3,7 @@
 AC-130-style thermal gunship defence in Godot 4.7. You're the sensor operator of a gunship flying a
 left-hand orbit over the last safe zone in the city, a stadium. Tens of thousands of infected are
 walking toward it. You start with two machine guns. Every kill earns requisition points, which you spend climbing eight weapon
-ladders (71 systems, from twin .50s to a lunar strike, each rung unlocked by buying the one below it) and on
+ladders (78 systems, from twin .50s to a lunar strike, each rung unlocked by buying the one below it) and on
 permanent upgrades to the aircraft itself. After every wave you pick one of
 three roguelite perks for the rest of the sortie. Your career saves: what you buy is yours on every AO, forever.
 
@@ -14,6 +14,45 @@ the A-10 pilot hand-flying close air support, and the gunship is flown by the AI
 ## Running it
 
 Double-click **Gunship Overwatch** on the desktop, or open this folder in Godot 4.7 and press **F5**.
+
+## The sortie loop
+
+Every sortie is framed by three choices, made in this order. The data is in `scripts/campaign.gd`.
+
+1. **Aircraft** (locked for the sortie). It sets the weapon stations, which ladders of the arsenal will
+   fit, the flight envelope, how hard hits land on the airframe and how many perk cards you are offered.
+
+   | Aircraft | Stations | Carries | What it is |
+   | --- | --- | --- | --- |
+   | AC-130J Ghostrider | 10 | everything | The all-rounder. No bonuses, no gaps |
+   | AC-47 Spooky | 5 | guns, cannons | +35% rate of fire, +60% heat, 30% faster reloads, +40% requisition. Ceiling 4,900 ft, hits hurt 43% more |
+   | B-52H Stratofortress | 8 | rockets & missiles, bombs, strategic | Double load, +20% blast, heavy airframe. No guns at all, floor 7,200 ft, 30% slower restock. Issued Hydras and Paveways |
+   | MQ-9 Reaper | 4 | missiles, bombs, fire support, experimental | Four perk cards instead of three, fire support 35% sooner, +60% zoom, +50% standoff. Hits hurt twice as much. Issued APKWS and the Hawg |
+   | 747 CMCA Arsenal Ship | 12 | everything | +25% ammunition, toughest airframe. Two perk cards, 30% slower reloads, 60% slower restock, -20% requisition |
+
+   Issued kit is aboard on that aircraft whether or not your career owns it. Each aircraft remembers its
+   own last loadout. Systems that won't fit can still be bought; they wait in the hangar.
+2. **Difficulty** (locked for the sortie): Recruit (hordes -30%, x0.8 RP), Regular, Veteran (hordes +30%,
+   bosses +35%, x1.35 RP, **no free resupply between waves**) and Nightmare (hordes +70%, bosses +80% and
+   one extra per boss wave, restocks cost 50% more, the airframe is never patched, x1.8 RP). Harder
+   difficulties also tilt the wave events toward the harmful ones.
+3. **Loadout.** Once you launch, **the armory is shut while a wave is on**: no buying, no swapping, no paid
+   restocks (racks still refill on their own timers). The A-10 quick call needs the Hawg aboard.
+
+Clear a wave and you pick a perk, then get **two minutes of prep**: the armory with a clock on it, and the
+forecast for the next wave (its size, whether it is a boss wave, and the event coming, except that a
+strange event is only ever "something strange on the wire"). Enter starts the wave early; B leaves the
+armory to fly and look around with the clock still running, and B again goes back in.
+
+**Every third wave is a boss wave**: one boss at first, another every nine waves, each 25% tougher than a
+stray and scaled by the difficulty. The wave can't end while one lives, and breaking it pays 1,500 RP x
+the boss wave's number. Past wave 10 a stray boss can turn up in between.
+
+**Events** land on about 65% of waves from wave 2. There are 25 of them: helpful (gold rush, meteor shower,
+supply drop, militia muster, engineer airlift, depot hot loads, air bridge, unmarked crate), harmful (blood
+moon, stampede, sensor icing, supply line cut, second front, brute column, aftershock, comms jammed, it
+brought a friend) and strange (powder keg, golden pinata, Saturday night, conga line, cold snap, molasses,
+the audit, the quiet).
 
 ## Title screen
 
@@ -40,6 +79,63 @@ blackbody curve. A dying fire is dull red, a fresh one orange-yellow, and a fire
 white-hot. Tracers, embers and molten metal follow the same rule. Streetlights are sodium orange, lamps
 in windows are a warm 3,300 K, and beacons blink red.
 
+### Light and shadow
+
+At load an overhead camera draws the height of everything standing in the AO into a texture
+(`main.gd` `_bake_height`), and every surface marches through it toward the sun
+(`thermal.gdshaderinc` `shade_from`):
+
+- **Sun shadows** on the TV camera from buildings, walls, trees, vehicles and hills, short at
+  noon and long at dawn and dusk, with a soft edge that widens with distance.
+- **Thermal shadows** on the IR: ground a building keeps the sun off stays cooler, by day and
+  on into the night.
+- **Figures throw their own shadow** (a soft ellipse lying away from the sun, a second surface
+  of the figure's mesh), gone inside a building's shadow.
+- **Cloud shadows** drift over the AO on the wind; less sky reaches the foot of a wall or an alley.
+- **Water** gives back the sky and a broken path of sun glitter; solar panels, glass roofs and
+  car paint flash when the angle is right.
+- Streets carry worn centre lines and crossings, asphalt is patched and cracked, trees have
+  lumpy crowns, a few of them turning.
+- The TV picture goes through an exposure and tone curve; the IR gets the detail enhancement a
+  real imager applies.
+
+`SHADOWS` in the graphics options turns the march off for slower machines.
+
+### Explosions
+
+Every blast is built from layers (`fx.gd`), scaled by its size:
+
+- a flash and a white-hot heart, then fireballs that roll and break up as soot closes over them;
+- the fire turning to black smoke that boils up, and from a 105 upward a column that climbs
+  into a cap, each lump shaded on the side away from the sun;
+- burning fragments arcing out, each dragging its own smoke trail;
+- clods of earth thrown up and falling back, and a low wave of dust stripped off the ground;
+- embers carried up on the heat, and a crater that goes on burning and smoking for a while;
+- the crater itself: burnt black in the middle with a paler rim and rays of thrown-out earth
+  (blood pools stay red); on the IR it is hottest in the middle;
+- a shock ring whose band stays a few metres deep however far it has run.
+
+`EXPLOSION DETAIL` in the graphics options (low / normal / high) sets how much of the secondary
+detail each blast gets.
+
+**Blast domes** (`shaders/dome.gdshader`): some blasts stand up off the ground as a hemisphere, so
+the stranger weapons read as what they are even on the thermal, where everything is one palette.
+Each kind has its own pattern on the IR and its own colour on the TV camera:
+
+| Dome | Looks like | Who makes it |
+| --- | --- | --- |
+| Pressure | a thin clean shell, gone in a blink | every JDAM-and-up bomb, THOR, Titan's landing; about one ordinary large blast in four |
+| Energy | a lattice of arcs crawling over it (blue) | Chrono cannon (it collapses inward), the plasma lance, now and then a Tesla or Bell strike |
+| Gravity | bands spiralling into the middle (violet) | Graviton wells and the Singularity, falling in on themselves, then bursting out at the collapse |
+| Radiation | a scintillating, pulsing haze (green) | the neutron bomb's dose, Davy Crockett fallout, the Atomic Gatling, the microwave cone |
+| Fire | a boiling shell of burning fuel | nuclear fireballs, thermobarics, the heart of the heavy bombs |
+
+**Projectiles** are drawn as rounds, not bars of light (`shaders/tracer.gdshader`): a bullet is a
+bright bead with a thin tracer wake, a shell a fat incandescent slug with a burning base, an energy
+weapon a ball of plasma in a pulsing halo, and anything from orbit a white-hot point dragging a
+ragged plume. Missiles, rockets, bombs, canisters, the cruise missile and the loitering drones are
+real models (`MeshKit.munition`): noses, fins, wings, a cool casing and a hot motor.
+
 ### The horde on the thermal
 
 - **The kinds glow differently:**
@@ -50,6 +146,20 @@ in windows are a warm 3,300 K, and beacons blink red.
   limbs before the trunk. It never quite reaches ground temperature, so a fight's trail stays readable
   long after it ends.
 - **Burnt bodies** are charred black on the TV and smoulder hot for longer.
+- **They move like bodies.** Arms saw against the legs, shoulders twist, heads loll. About one in
+  three drags a bad leg, and some let an arm hang dead. Anything newly risen, or thrown down by a
+  shock wave, climbs to its feet before it walks on.
+- **They fall like bodies.** Shot where it stands, one buckles at the knees, goes over and bounces
+  once. A puff of warm mist comes off it on the thermal.
+
+### Strains
+
+Two kinds change how you shoot:
+
+| Strain | From | On the sensor | What to do |
+| --- | --- | --- | --- |
+| **Volatile** | wave 3 (a few in a hundred, up to 5%) | Swollen, shuddering, glowing white on the IR; jaundice yellow on the TV | Kill one and it bursts: everything within 5 m dies and fragments reach 11 m. Other volatiles in reach go off a beat later, so a chain ripples through a pack. One round in the right place clears a street |
+| **Husk** | wave 5 (packs of up to 60) | Stone cold: a few degrees off the ground, so the IR barely shows them. Bone white on the TV. The radar still paints them | Switch to the colour TV (**X**) to see them. They walk at 1.7–2.2 m/s, quicker than the herd |
 
 ## Areas of operations
 
@@ -162,6 +272,35 @@ closer in. Mega-hordes gather 2.3–2.9 km out.
 - **Weapon view:** guided munitions (Hellfire, bombs, Tomahawk, Switchblades) open a
   picture-in-picture seeker camera that rides the weapon into the target.
 
+## Kill feedback
+
+- **Hit marker:** four ticks snap in around the crosshair whenever your fire drops something, with
+  a click. Bigger kills, bigger ticks; amber from 25 up.
+- **Kill streak:** every kill from your own fire, or from support you called, adds to a streak
+  shown on the left of the HUD. Go four seconds without a kill and it ends. The refuge's passive
+  defences don't count. Each tier adds 5% to the requisition of every kill while the streak holds:
+
+  | Streak | Tier | Requisition |
+  | --- | --- | --- |
+  | 25 | Killing spree | +5% |
+  | 100 | Rampage | +10% |
+  | 300 | Slaughter | +15% |
+  | 800 | Massacre | +20% |
+  | 2,000 | Carnage | +25% |
+  | 5,000 | Annihilation | +30% |
+  | 12,000 | Extinction event | +35% |
+
+- **One-blast callouts:** a single detonation that kills 40, 150, 500, 1,500 or 5,000 gets a line
+  under the reticle (`PACK WIPED`, `MASS CASUALTY` and so on). From 500 up the game drops into
+  slow motion for half a second, at most once every 25 s and never under time compression.
+- **Blasts jolt the picture:** anything 105 mm-sized or bigger going off in view shakes the turret
+  and punches the zoom in for an instant, harder the nearer it is to the crosshair.
+- **Kill numbers** pop out of the hit and grow with the count. The requisition readout counts up.
+- **Explosions light the ground** for the colour TV. After dark a fireball is the only light on
+  the street.
+
+The callouts are text and sound effects. Nothing is spoken.
+
 ## Fuzes and blast
 
 Press **Y** to step the selected weapon's fuze. The setting shows under the reticle and as a tag in the
@@ -226,9 +365,10 @@ of the orbit, red where it can't.
 - **Persistent career:** requisition (RP), lifetime RP, owned systems, your loadout, your pinned goal and
   your best wave on each AO are saved to `%APPDATA%\Godot\app_userdata\Gunship Overwatch\pilot.cfg`. They save on every
   purchase, every wave, every game over, and every 20 s in flight. Delete that file to start a new pilot.
-- **The ladders:** the 71 systems sit on eight ladders, one per armory tab, each running from the
-  down-to-earth to the absurd. **You can only buy a rung once you own the one below it.** The next rung on
-  each ladder pulses in the armory; everything above it reads `LOCKED: own the X first`. The last rung of
+- **The ladders:** the 78 systems sit on eight ladders, one per armory tab, each running from the
+  down-to-earth to the absurd. **You can only buy a rung once you own the one below it and have qualified
+  on it** (see Mastery below). The next rung on each ladder pulses in the armory; everything above it says
+  what it still needs, e.g. `NEEDS 150 / 250 KILLS WITH THE 7.62`. The last rung of
   every ladder is its **capstone**, and the most outrageous things in the game (the Atomic Gatling, the B61,
   the lunar strike) are all at the top. Each tab shows how far up its ladder you are.
 - **The unlock:** every purchase gets a full-screen card with a fanfare: the system, rung *n* of *m*, how much
@@ -300,6 +440,115 @@ Every fire (napalm, white phosphorus, thermite, incendiary rounds) **cools as it
 (1 − age/duration)^1.5, the flames shrink and dim on the thermal sensor, and the ground fades back to ambient.
 A fresh strip kills everything walking in; an old one only singes them.
 
+### Mastery: level a system before you move on
+
+Every system on a ladder levels up with the kills it makes (sub-munitions, fires and call-ins count for the
+system that delivered them). Five levels; **level 3 is QUALIFIED, and the next rung of that ladder cannot be
+bought until you reach it.** The kills needed scale with the price of the next rung: 100 with the GAU-19
+for the minigun, 250 with the minigun for the M197, about 1,050 with the Vulcan for the Avenger, capped at
+6,000 near the top of a ladder. Each level is also a small permanent bonus for that system:
+
+| Level | At | Bonus |
+| --- | --- | --- |
+| 1 | 25% of qualification | +10% ammunition |
+| 2 | 60% | 10% faster cycle and reload |
+| 3 | 100% | **Qualified**: next rung unlocked, +8% blast radius |
+| 4 | 200% | +15% damage |
+| 5 | 400% | **Mastered**: +10% radius, +10% ammunition |
+
+(The radius and damage bonuses apply to anything that lands as a round, rocket, missile or bomb; beams and
+call-ins get the ammunition and cycle bonuses only.) The selected system's level, progress and signature are
+shown under the weapon list; the armory shows them on every owned row. A level-up is a line in the feed and a
+tone, and qualifying gets a word from Overwatch. Mastery is saved with the career. A career from before
+mastery keeps everything it owns and counts as qualified on every rung it had already moved past.
+
+### Signatures
+
+Every one of the 78 systems has one thing of its own. It shows under the weapon list in flight, and
+on the card that appears when you point at a system in the armory (which also carries the whole
+description: the rows only have room for a line of it).
+
+| System | Signature |
+| --- | --- |
+| M2HB | **API-T belt**: every sixth round is incendiary and leaves a small fire |
+| GAU-19 | **Steady spin**: the cone tightens through the burst, to a third of its width after 2 s |
+| M134 | **Suppression**: every eighth round knocks back what it does not kill |
+| M197 | **Controlled burst**: the first 15 rounds of each trigger pull are pinpoint and hit twice as hard |
+| GAU-12 | **Hot barrels**: damage and blast grow with barrel heat, up to double just short of overheat |
+| M61 Vulcan | **Kill-cooled**: every kill sheds barrel heat |
+| GAU-8 | **Depleted uranium**: triple damage to bosses |
+| GSh-6-30 | **Gas operated**: no spin-up, and 50% more rate while the barrels are cold |
+| L/60 Bofors | **Clip closer**: the fourth round of each clip has a bigger blast and double damage |
+| Bushmaster | **Run-up**: hold the trigger and the rate climbs from 200 to 400 rounds a minute |
+| L/70 Bofors | **3P fuze**: on IMPACT it bursts over a crowd and punches into a boss on its own |
+| M102 | **Crew rhythm**: a fresh trigger pull within 0.5 s of the ready tone (`FIRE NOW`) loads the next round 11% faster, stacking four times |
+| Hydra | **Mixed pod**: every fifth rocket is white phosphorus |
+| APKWS | **Precision pays**: a rocket that kills six or more is given back |
+| Griffin | **Pairs**: two per trigger pull, straddling the laser spot |
+| Hellfire | **Tank killer**: triple damage to bosses on any fuze |
+| JAGM | **Fire and forget**: follows the crowd it was launched at, no laser needed |
+| GBU-39 SDB | **Focused lethality**: almost no damage to the refuge |
+| GBU-12 | **Laser guided**: steers in flight toward the crosshair |
+| JDAM | **Ground shock**: throws back everything left standing out to twice its blast |
+| MK 19 | **Skip fuze**: every grenade skips once, a second smaller burst a few metres on |
+| Metal Storm | **Stacked volley**: 36 rounds in a tenth of a second, then 1.5 s to swap tubes |
+| EXACTO | **No wasted rounds**: a round with nothing to steer onto stays in the belt |
+| Ricochet gun | **Gathering speed**: every bounce hits 30% harder than the last |
+| Scattershot | **Patient loader**: the first shell after a pause carries twenty bomblets over a wider circle |
+| Ripsaw | **Return cut**: a blade that kills eight or more comes back down its track |
+| Dragon | **Line of fire**: every other slug leaves a burning patch |
+| Pulse laser MG | **Dwell**: held on one spot, double damage and a wider burn after 1.5 s |
+| Thumper | **Knockback**: survivors in the dome are thrown 45 m back up their road |
+| Tesla | **The storm builds**: each half second on the trigger adds a jump, six up to twelve |
+| Auric | **Gold rush**: the payout climbs from 4x to 8x over a four-second burst |
+| Chrono | **Echo**: a second later the hit happens again |
+| Graviton | **Merger**: a round into a living well feeds it: longer life, bigger collapse |
+| God's Gatling | **First word**: the first rod of each trigger pull has double the blast |
+| Atomic Gatling | **Fallout**: every other round leaves the ground burning for six seconds |
+| NTW-20 | **One round, one problem**: 8x damage to a boss, and it goes on through the 30 m behind |
+| AMOS | **MRSI**: all four bombs of a pull land in the same instant |
+| 105 + PGK | **Registered**: each round into the same 30 m comes in 15% bigger, up to 60% |
+| Beehive | **Pinned**: survivors in the lane are driven back 15 m |
+| Willie Pete | **Stoke**: a round into a burning field feeds it and restarts its clock |
+| Plasma lance | **Star core**: the dome burns for eight seconds; double damage to bosses |
+| Micro-missiles | **No overkill**: a missile with nothing to chase goes back in the rack |
+| Switchblade | **Patience**: each drone of the swarm hits 5% harder than the one before |
+| Tomahawk | **TLAM-D**: 24 bomblets scattered over the 75 m around the hit |
+| StormBreaker | **Buddy lase**: crosshair within 20 m of the impact makes the blast half again as wide |
+| Lazy Dog | **Terminal velocity**: released higher, the darts hit up to 60% harder |
+| Mk-77 | **Fed by the dead**: every kill in the fire extends it, up to double |
+| Thermite | **Burns through**: bosses take five times the heat |
+| Gator | **Patient**: a mine's blast grows 10% per ten seconds waiting, up to double |
+| CBU-97 | **Sensor fuzed**: each skeet picks an infected to land on |
+| Daisy Cutter | **Flat ground**: everything inside the fragment ring dies |
+| MOAB | **Firestorm**: the crater burns for fourteen seconds |
+| A-10 | **Re-attack**: a run that kills forty or more comes round again, free |
+| M777 | **Adjust fire**: unfired rounds follow the crosshair, up to 150 m |
+| F-16s | **Shack**: the second Viper bombs where the crowd went |
+| Apaches | **On your mark**: they work whatever the crosshair is on |
+| HIMARS | **Time on target**: all six arrive together |
+| Spectre 2-2 | **Follow my lead**: while you hold the trigger it shoots what you are shooting |
+| TOS-1A | **Afterburn**: every rocket leaves six seconds of fire |
+| B-52 | **Rolling thunder**: each bomb heavier than the last, the far end half again as big |
+| AHEL | **Kill-fed**: every kill puts charge back |
+| HPM | **Cooks from inside**: three times the kill rate after four seconds held on |
+| Railgun | **Primed bank**: a slug that kills thirty makes the next charge three times faster |
+| Die Glocke | **Resonance**: strikes twice as fast by the end |
+| THOR | **Aftershock**: a second, wider wave 1.5 s later |
+| SOL | **Bloom**: held still, the spot doubles in width |
+| Singularity | **Feeding**: every hundred eaten adds a second, and the collapse grows |
+| Dark Eagle | **Sonic wake**: everything under its last 450 m dies before the warhead lands |
+| Davy Crockett | **Fallout**: the ground stays lethal for twelve seconds |
+| MOP | **Camouflet**: on DELAY the ground heaves a second time, wider |
+| Constellation | **Steerable**: rods still in orbit follow the crosshair |
+| Neutron bomb | **No shelter**: every boss in the radius takes a heavy dose |
+| B61 | **Firestorm**: the inner half of the blast burns for thirty seconds |
+| Cow | **Bounce**: twice |
+| Piano | **Crescendo**: each one within 2.5 s of the last is 20% bigger, up to double |
+| Boulder | **Gathers no moss**: grows as it kills, twice the size after 400 |
+| Titan | **Final salute**: goes off like a JDAM when its time is up |
+| Moon | **Debris field**: a dozen meteors follow it down |
+
 ### The arsenal, ladder by ladder
 
 Prices in RP. Each rung needs the one above it in the table. ★ marks the capstone.
@@ -311,34 +560,41 @@ Prices in RP. Each rung needs the one above it in the table. ★ marks the capst
 | 1 | M2HB twin .50 | free | Inaccurate from altitude; fly low |
 | 2 | GAU-19/A .50 Gatling | free | Three-barrel .50 at 1,300 rpm, far steadier than the twin M2s |
 | 3 | M134 Minigun | 400 | A 6,000 rpm hose of 7.62 |
-| 4 | M197 20 mm | 900 | Your first real cannon: three-barrel 20 mm HE, 1,100 well-aimed rounds a minute |
-| 5 | GAU-12/U Equalizer 25 mm | 1,600 | The AC-130U's five-barrel workhorse, 1,800 rpm |
-| 6 | M61A1 Vulcan 20 mm | 2,600 | A fighter's gun on a gunship: 6,000 rpm |
-| 7 | GAU-8/A Avenger 30 mm | 4,200 | 3,900 rpm; every HEI round's blast kills all within 3 m |
-| 8 | GSh-6-30 30 mm | 6,500 | 4,800 rpm of bigger 30 mm; overheats fast, so fire in bursts |
-| 9 | EXACTO smart Gatling | 9,000 | Every round picks its own infected near the crosshair. It does not miss |
-| 10 | M-ARC ricochet gun | 12,000 | Each round caroms off its victim into five more |
-| 11 | Scattershot 40 | 16,000 | Eight shells a second, each bursting into ten bomblets |
-| 12 | Ripsaw blade launcher | 21,000 | Saw blades that skip 110 m through the crowd, six a second |
-| 13 | Pulse laser machine gun | 27,000 | Sixty light-speed bolts a second; no drop, no lead |
-| 14 | Tesla arc projector | 34,000 | Ten bolts of lightning a second, each jumping through six more of them |
-| 15 | Auric Gatling | 42,000 | Turns them to gold: every kill pays 4× requisition |
-| 16 | Chrono cannon | 52,000 | Erases the heart of every hit and throws everything around it 450 m back up its path |
-| 17 | Graviton repeater | 64,000 | Five black holes a second; each eats the crowd around it, then collapses |
-| 18 | God's Gatling | 80,000 | An orbital tungsten gatling: twelve rods a second from space |
-| 19 ★ | Atomic Gatling | 100,000 | Four micro-nukes a second |
+| 4 | MK 19 grenade machine gun | 650 | 40 mm grenades lobbed in slow, six a second; lead the crowd |
+| 5 | M197 20 mm | 900 | Your first real cannon: three-barrel 20 mm HE, 1,100 well-aimed rounds a minute |
+| 6 | GAU-12/U Equalizer 25 mm | 1,600 | The AC-130U's five-barrel workhorse, 1,800 rpm |
+| 7 | M61A1 Vulcan 20 mm | 2,600 | A fighter's gun on a gunship: 6,000 rpm |
+| 8 | GAU-8/A Avenger 30 mm | 4,200 | 3,900 rpm; every HEI round's blast kills all within 3 m |
+| 9 | GSh-6-30 30 mm | 6,500 | 4,800 rpm of bigger 30 mm; overheats fast, so fire in bursts |
+| 10 | Metal Storm 36 | 7,800 | 36 stacked barrels: a whole volley in a tenth of a second |
+| 11 | EXACTO smart Gatling | 9,000 | Every round picks its own infected near the crosshair. It does not miss |
+| 12 | M-ARC ricochet gun | 12,000 | Each round caroms off its victim into five more |
+| 13 | Scattershot 40 | 16,000 | Eight shells a second, each bursting into ten bomblets |
+| 14 | Ripsaw blade launcher | 21,000 | Saw blades that skip 110 m through the crowd, six a second |
+| 15 | Dragon flame projector | 24,000 | Slugs of burning gel, twelve a second; what they land on keeps burning |
+| 16 | Pulse laser machine gun | 27,000 | Sixty light-speed bolts a second; no drop, no lead |
+| 17 | Thumper concussion cannon | 30,500 | A wall of air: kills little, throws everything within 22 m back the way it came |
+| 18 | Tesla arc projector | 34,000 | Ten bolts of lightning a second, each jumping through six more of them |
+| 19 | Auric Gatling | 42,000 | Turns them to gold: every kill pays 4× requisition |
+| 20 | Chrono cannon | 52,000 | Erases the heart of every hit and throws everything around it 450 m back up its path |
+| 21 | Graviton repeater | 64,000 | Five black holes a second; each eats the crowd around it, then collapses |
+| 22 | God's Gatling | 80,000 | An orbital tungsten gatling: twelve rods a second from space |
+| 23 ★ | Atomic Gatling | 100,000 | Four micro-nukes a second |
 
 **Cannons**
 
 | # | System | RP | What makes it different |
 | --- | --- | --- | --- |
 | 1 | L/60 Bofors 40 mm | 500 | Four-round hand-fed clips |
-| 2 | Mk44 Bushmaster II 30 mm | 1,200 | The AC-130J's gun: 200 rpm proximity airburst |
-| 3 | L/70 Bofors 40 mm 3P | 2,400 | Belt-fed, 240 rpm, programmable proximity rounds |
-| 4 | M102 105 mm | 4,000 | THE gunship gun: 3–4 s shell flight, throws bodies |
-| 5 | M102 105 mm + PGK | 6,500 | GPS-steered 105: lands within a metre of the crosshair |
-| 6 | M546 Beehive | 10,000 | Flechette airburst rakes a 100 m lane down the line of fire |
-| 7 ★ | M60 Willie Pete 105 | 15,000 | White phosphorus: a blinding burst, then a burning field that cools over 18 s |
+| 2 | NTW-20 anti-materiel rifle | 800 | One 20 mm round a second, exactly where you put it; made for bosses |
+| 3 | Mk44 Bushmaster II 30 mm | 1,200 | The AC-130J's gun: 200 rpm proximity airburst |
+| 4 | L/70 Bofors 40 mm 3P | 2,400 | Belt-fed, 240 rpm, programmable proximity rounds |
+| 5 | M102 105 mm | 4,000 | THE gunship gun: 3–4 s shell flight, throws bodies |
+| 6 | AMOS 120 mm twin mortar | 5,200 | Four bombs per pull on four arcs, a 30 m pattern on the mark |
+| 7 | M102 105 mm + PGK | 6,500 | GPS-steered 105: lands within a metre of the crosshair |
+| 8 | M546 Beehive | 10,000 | Flechette airburst rakes a 100 m lane down the line of fire |
+| 9 | M60 Willie Pete 105 | 15,000 | White phosphorus: a blinding burst, then a burning field that cools over 18 s |
+| 10 ★ | Helios plasma lance | 21,000 | A slow ball of plasma; where it lands a dome of star stands and burns |
 
 **Rockets**
 
@@ -569,6 +825,26 @@ From wave 2, about four waves in ten come with a twist, announced on the radio a
 | Supply drop | Every system you own is instantly restocked |
 | Blood moon | The whole wave walks 40% faster, and pays ×2 |
 | Golden piñata | A golden infected sprints for the wall. Pop it for 5,000 RP (more in later waves); let it reach the wall and it escapes with the lot |
+| Stampede | A pack of runners (200 to 1,400, more in later waves) breaks out on one approach at half again a runner's pace. Kills pay ×2 for 90 s |
+| Powder keg | One in five of the whole wave is a volatile |
+
+## Threats: the ones that hold out at range
+
+From wave 2 the horde has an answer to the gunship (`scripts/threats.gd`). Four large creatures walk in
+to somewhere between 900 m and 1.5 km from the refuge and stop there. They never come to the wall and
+never hold up the end of a wave: when the wave around them is dead they pull back, and the bounty goes
+with them. Each one makes a way of fighting worse for as long as it lives.
+
+| Threat | From wave | What it does | What to do about it |
+| --- | --- | --- | --- |
+| **Hurler** | 2 | Throws at the aircraft every few seconds, aimed at where a steady orbit will be when the glob gets there. A burst within 70 m costs 5 to 18% of the airframe (more in later waves) | `INCOMING` and a countdown show while one is in the air: change speed or altitude and it bursts behind you. Then kill it |
+| **Bulwark** | 4 | Carries an 80 m dome. Rounds that land inside burst on the dome and do nothing | Put a round within about 13 m of its feet, where the dome stands off the ground, or keep hitting the dome: it wears down, drops for 14 s, and comes back at half. Beams, arcs and fire pass through; anything with a kill radius over 60 m ignores it |
+| **Screamer** | 5 | The sensor's aim wanders by up to 18 m anywhere within 420 m of it | Precise fire lands wide. Use something with a blast big enough not to care |
+| **Ashmaw** | 6 | Colder than the street, so nearly black on the IR. Burning ground within 170 m goes out in two seconds and heals it | Anything but fire |
+
+**The airframe.** The aircraft now has its own health (`AIRFRAME`, beside the refuge bar once it has been
+hit). At zero you are shot down and the sortie is over. The crew patch 20% after every wave and all of it
+at the end of a day.
 
 ## Bosses
 
@@ -584,6 +860,8 @@ radar and tactical map. A wave can't end while a boss is alive or still due.
 | Broodmother | 4 | Sheds 30 fresh infected every 8 s while she walks | 3,000 RP |
 | Bloat King | 5 | Kill it in the field and it bursts, killing the crowd around it. Let it reach the wall and it takes 14% of the refuge with it | 2,500 RP |
 | The Colossus | 9 | 30 m tall, 1,400 HP. Rare | 15,000 RP |
+| Charger | 6 | 130 HP at a dead sprint (4.2 m/s), bent double. It reaches the wall long before the herd does: point track it | 3,500 RP |
+| Hive Carrier | 7 | 230 HP, with a nest heaving on its back. Kill it and ninety runners come out, so kill it a long way out | 3,200 RP |
 
 Boss HP grows 15% per wave past its first, and bounties 10% per wave. At the wall a boss pounds as hard as
 150 to 500 ordinary infected. The garrison's rifles only chip at it. A neutron bomb's radiation burns it
@@ -720,8 +998,17 @@ place of `--stress`:
 
 | Flag | What it runs |
 | --- | --- |
+| `--loop` | The whole sortie loop from a fresh career: aircraft, difficulty, loadout, the locked armory, a perk, the prep and its forecast, a boss wave, then all 25 events in turn |
 | `--armory` | A B-52 carpet on the ordnance panel, then the purchase ceremony for the GAU-8 and the Atomic Gatling |
 | `--missions` | Hold, nest, engineers and medevac in turn, a danger-close call, the evacuation and the campaign victory screen |
 | `--cas` | An A-10 sortie: every store, the tactical map, an automatic approach to the FARP, hot pits, takeoff, and a deliberate dive into the ground |
 | `--cas-land` | Just the FARP: a long final, the landing, hot pits and the takeoff |
+| `--mastery` | The unlock gate from a fresh career: the minigun refused, then bought once the GAU-19 has 100 kills; armory rows, unlock card and HUD mastery line |
+| `--sigs` | Fires each of the first 20 signature weapons into a crowd in turn (use with `--stress`) |
+| `--sigs2` | Fires the other 58 systems (51 signatures, 7 new weapons) in turn, with screenshots of the domes (use with `--stress`) |
+| `--threats` | Spawns a Bulwark, Hurler, Ashmaw and Screamer and fires at each (use with `--stress`) |
+| `--dodge` | A Hurler against a steady orbit, then against one that changes speed and height: prints each hit and miss (use with `--stress`) |
+| `--boom` | Explosions on their own: a 40 mm, a 105 and a JDAM side by side, on the TV at noon and on the IR |
+| `--look` | The picture itself: both sensors wide, mid and close, at noon, with the sun low, and at night |
+| `--feel` | A crowd salted with volatiles and husks under guns, a 105 and a JDAM, both new bosses, a night TV blast and daylight close-ups |
 | `--tour` | A 20-second visual tour of one AO: the title, wide, an approach, the refuge, a town and a city block. Add `--tv` for the colour camera, `--noon` or `--night` to hold the clock, and `--day=N` to see the power grid as it is on day N |

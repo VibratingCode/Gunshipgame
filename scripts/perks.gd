@@ -164,10 +164,10 @@ static func upgrade_cost(u: Dictionary, level: int) -> int:
 
 ## Three distinct rarity-weighted perk offers. At the end of a day the first card is always
 ## rare or better and legendaries are three times as likely.
-static func roll_offers(rng: RandomNumberGenerator, day_end := false) -> Array:
+static func roll_offers(rng: RandomNumberGenerator, day_end := false, n := 3) -> Array:
 	var out: Array = []
 	var tries := 0
-	while out.size() < 3 and tries < 100:
+	while out.size() < n and tries < 100:
 		tries += 1
 		var roll := rng.randf() * 100.0
 		var rarity := 0 if roll < RARITY_W[0] else (1 if roll < RARITY_W[0] + RARITY_W[1] else 2)

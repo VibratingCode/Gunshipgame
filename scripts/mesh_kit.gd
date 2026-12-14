@@ -74,6 +74,125 @@ static func quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3
 		st.add_vertex(p)
 
 
+## A body of revolution about Z with its nose toward -Z. prof is [[z, r], ...] nose to tail.
+static func lathe(st: SurfaceTool, prof: Array, col: Color, segs := 10) -> void:
+	for i in prof.size() - 1:
+		var z0: float = prof[i][0]
+		var r0: float = prof[i][1]
+		var z1: float = prof[i + 1][0]
+		var r1: float = prof[i + 1][1]
+		var slope := (r1 - r0) / maxf(absf(z1 - z0), 0.0001)
+		for j in segs:
+			var a0 := TAU * j / segs
+			var a1 := TAU * (j + 1) / segs
+			var d0 := Vector3(cos(a0), sin(a0), 0.0)
+			var d1 := Vector3(cos(a1), sin(a1), 0.0)
+			var n := (((d0 + d1) * 0.5).normalized() - Vector3(0.0, 0.0, slope)).normalized()
+			quad(st, d0 * r0 + Vector3(0, 0, z0), d1 * r0 + Vector3(0, 0, z0), d1 * r1 + Vector3(0, 0, z1), d0 * r1 + Vector3(0, 0, z1), n, col)
+
+
+## n flat fins set radially round the Z axis: each `span` out from radius r, `chord` long, centred at z.
+static func fins(st: SurfaceTool, n: int, r: float, span: float, chord: float, z: float, col: Color, twist := 0.0, thick := 0.0) -> void:
+	var th := thick if thick > 0.0 else maxf(span * 0.08, 0.02)
+	for k in n:
+		var b := Basis(Vector3(0, 0, 1), twist + TAU * k / n)
+		box(st, Transform3D(b, b * Vector3(r + span * 0.5, 0.0, z)), Vector3(span, th, chord), col)
+
+
+## A munition L metres long, nose toward -Z, as two surfaces: 0 the casing, 1 whatever on it burns
+## (the motor, a seeker window). Shapes: missile, rocket, bomb, lgb, glide, canister, heavy,
+## cruise, drone, nuke.
+static func munition(shape: String, L: float) -> ArrayMesh:
+	var body := SurfaceTool.new()
+	body.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hot := SurfaceTool.new()
+	hot.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var c := Color(0.5, 0.5, 0.5, 1.0)
+	var h := L * 0.5
+	var R := L * 0.1
+	var has_hot := false
+	match shape:
+		"missile":
+			R = L * 0.085
+			lathe(body, [[-h, 0.0], [-h * 0.9, R * 0.55], [-h * 0.76, R * 0.9], [-h * 0.6, R], [h * 0.92, R], [h, R * 0.8]], c)
+			fins(body, 4, R, R * 2.0, L * 0.16, h * 0.1, c, PI * 0.25)
+			fins(body, 4, R, R * 1.5, L * 0.1, h * 0.84, c, PI * 0.25)
+			lathe(hot, [[h, R * 0.75], [h * 1.1, R * 0.5], [h * 1.1, 0.0]], c)
+			lathe(hot, [[-h * 1.01, 0.0], [-h * 0.93, R * 0.42]], c)
+			has_hot = true
+		"rocket":
+			R = L * 0.06
+			lathe(body, [[-h, 0.0], [-h * 0.7, R], [h * 0.95, R], [h, R * 0.7]], c, 8)
+			fins(body, 4, R * 0.8, R * 2.2, L * 0.12, h * 0.88, c)
+			lathe(hot, [[h, R * 0.7], [h * 1.12, R * 0.45], [h * 1.12, 0.0]], c, 8)
+			has_hot = true
+		"bomb", "nuke":
+			R = L * (0.115 if shape == "bomb" else 0.1)
+			lathe(body, [[-h, 0.0], [-h * 0.9, R * 0.5], [-h * 0.72, R * 0.86], [-h * 0.45, R], [h * 0.2, R], [h * 0.7, R * 0.5], [h, R * 0.38], [h, 0.0]], c, 12)
+			fins(body, 4, R * 0.4, R * 1.7, L * 0.22, h * 0.82, c, PI * 0.25)
+			if shape == "nuke":
+				# the ring tail of a weapon nobody wanted to see used
+				lathe(body, [[h * 0.68, R * 1.95], [h, R * 1.95]], c, 12)
+				lathe(body, [[h * 0.68, R * 1.8], [h, R * 1.8]], c, 12)
+		"lgb":
+			R = L * 0.105
+			lathe(body, [[-h, R * 0.3], [-h * 0.86, R * 0.45], [-h * 0.84, R * 0.8], [-h * 0.6, R], [h * 0.3, R], [h * 0.75, R * 0.5], [h, R * 0.4], [h, 0.0]], c, 12)
+			# the seeker's ring-tail and canards up front, pop-out wings behind
+			lathe(body, [[-h * 1.12, R * 0.35], [-h, R * 0.35]], c, 8)
+			fins(body, 4, R * 0.4, R * 1.5, L * 0.07, -h * 0.7, c, PI * 0.25)
+			fins(body, 4, R * 0.4, R * 2.6, L * 0.2, h * 0.8, c, PI * 0.25)
+			lathe(hot, [[-h * 1.13, 0.0], [-h * 1.12, R * 0.33]], c, 8)
+			has_hot = true
+		"glide":
+			R = L * 0.07
+			lathe(body, [[-h, 0.0], [-h * 0.85, R * 0.7], [-h * 0.6, R], [h * 0.8, R], [h, R * 0.6], [h, 0.0]], c)
+			# diamond-back wings, swept open
+			for s: float in [-1.0, 1.0]:
+				var wb := Basis(Vector3.UP, s * 0.5)
+				box(body, Transform3D(wb, Vector3(s * L * 0.28, R * 0.9, h * 0.1)), Vector3(L * 0.6, R * 0.16, L * 0.09), c)
+			fins(body, 4, R * 0.6, R * 1.6, L * 0.1, h * 0.86, c, PI * 0.25)
+		"canister":
+			R = L * 0.105
+			lathe(body, [[-h, 0.0], [-h * 0.94, R * 0.7], [-h * 0.82, R], [h * 0.6, R], [h * 0.75, R * 0.7], [h, R * 0.7], [h, 0.0]], c, 12)
+			fins(body, 4, R * 0.6, R * 1.3, L * 0.2, h * 0.8, c, PI * 0.25)
+			# the bands the skin splits along when it opens
+			for z: float in [-h * 0.4, 0.0, h * 0.4]:
+				lathe(body, [[z - L * 0.01, R * 1.07], [z + L * 0.01, R * 1.07]], c, 12)
+		"heavy":
+			R = L * 0.075
+			lathe(body, [[-h, 0.0], [-h * 0.93, R * 0.5], [-h * 0.8, R * 0.85], [-h * 0.6, R], [h * 0.7, R], [h * 0.9, R * 0.75], [h, R * 0.7], [h, 0.0]], c, 14)
+			# stub wings and lattice fins
+			fins(body, 4, R * 0.8, R * 0.7, L * 0.3, -h * 0.1, c, PI * 0.25)
+			for k in 4:
+				var gb := Basis(Vector3(0, 0, 1), PI * 0.25 + TAU * k / 4.0)
+				for o: float in [-0.5, 0.0, 0.5]:
+					box(body, Transform3D(gb, gb * Vector3(R * 1.9, o * R * 0.9, h * 0.88)), Vector3(R * 1.8, R * 0.07, L * 0.06), c)
+				for o: float in [-0.6, 0.0, 0.6]:
+					box(body, Transform3D(gb, gb * Vector3(R * 1.9 + o * R * 1.4, 0.0, h * 0.88)), Vector3(R * 0.07, R * 0.9, L * 0.06), c)
+		"cruise":
+			R = L * 0.045
+			lathe(body, [[-h, 0.0], [-h * 0.95, R * 0.6], [-h * 0.85, R], [h * 0.9, R], [h, R * 0.6], [h, 0.0]], c)
+			box(body, Transform3D(Basis(), Vector3(0.0, -R * 0.4, -h * 0.05)), Vector3(L * 0.48, R * 0.14, L * 0.09), c)
+			fins(body, 3, R * 0.6, R * 2.4, L * 0.07, h * 0.86, c, PI * 0.5)
+			box(body, Transform3D(Basis(), Vector3(0.0, -R * 1.3, h * 0.55)), Vector3(R * 1.1, R * 0.9, L * 0.12), c)
+			lathe(hot, [[h, R * 0.55], [h * 1.04, R * 0.4], [h * 1.04, 0.0]], c, 8)
+			has_hot = true
+		_:
+			# a loitering munition: a tube, tandem wings, a pusher at the back
+			R = L * 0.07
+			lathe(body, [[-h, 0.0], [-h * 0.85, R], [h * 0.9, R], [h, R * 0.6], [h, 0.0]], c, 8)
+			box(body, Transform3D(Basis(), Vector3(0.0, R, -h * 0.35)), Vector3(L * 0.95, R * 0.15, L * 0.12), c)
+			box(body, Transform3D(Basis(), Vector3(0.0, -R, h * 0.6)), Vector3(L * 0.6, R * 0.15, L * 0.1), c)
+			box(body, Transform3D(Basis(), Vector3(0.0, R * 1.6, h * 0.8)), Vector3(R * 0.15, R * 2.0, L * 0.1), c)
+			box(hot, Transform3D(Basis(), Vector3(0.0, 0.0, h * 1.02)), Vector3(R * 3.0, R * 0.2, L * 0.02), c)
+			has_hot = true
+	var mesh := ArrayMesh.new()
+	body.commit(mesh)
+	if has_hot:
+		hot.commit(mesh)
+	return mesh
+
+
 ## One flat-shaded triangle. With up_facing the normal is flipped to point skyward (terrain).
 static func tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col: Color, up_facing := true) -> void:
 	var n := (b - a).cross(c - a).normalized()
@@ -121,23 +240,163 @@ static func dome(st: SurfaceTool, c: Vector3, r: float, col: Color, rings := 5, 
 			quad(st, v[0], v[1], v[2], v[3], n, col)
 
 
-## Low-poly humanoid facing -Z. UV.x tags parts for the shader:
-## 0/1 legs, 2 torso, 3 head, 4 arms. Zombies reach forward; survivors/corpses don't.
+## A human figure facing -Z, about 1.85 m to the crown, built from tapered lofts so it has
+## hips, a waist, shoulders, knees, elbows, a neck and a jaw rather than six boxes.
+## UV.x tags the part for the shaders: 0/1 legs, 2 torso, 3 head and neck, 4 arms held out in
+## front (the infected), 5 arms at the sides (survivors, bodies).
+## UV.y tags what it's made of: 0 clothing, 1 bare skin, 2 hair, 3 shoes.
+## hunched: the infected carry the head low and forward, shoulders rolled.
 static func humanoid(arms_forward: bool) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var w := Color.WHITE
-	box(st, Transform3D(Basis(), Vector3(0.11, 0.43, 0)), Vector3(0.15, 0.86, 0.16), w, Vector2(0, 0))
-	box(st, Transform3D(Basis(), Vector3(-0.11, 0.43, 0)), Vector3(0.15, 0.86, 0.16), w, Vector2(1, 0))
-	box(st, Transform3D(Basis(), Vector3(0, 1.15, 0)), Vector3(0.42, 0.62, 0.24), w, Vector2(2, 0))
-	box(st, Transform3D(Basis(), Vector3(0, 1.6, -0.02)), Vector3(0.22, 0.26, 0.24), w, Vector2(3, 0))
-	if arms_forward:
-		box(st, Transform3D(Basis(), Vector3(0.25, 1.36, -0.3)), Vector3(0.1, 0.1, 0.62), w, Vector2(4, 0))
-		box(st, Transform3D(Basis(), Vector3(-0.25, 1.36, -0.3)), Vector3(0.1, 0.1, 0.62), w, Vector2(4, 0))
-	else:
-		box(st, Transform3D(Basis(), Vector3(0.27, 1.12, 0)), Vector3(0.09, 0.6, 0.1), w, Vector2(5, 0))
-		box(st, Transform3D(Basis(), Vector3(-0.27, 1.12, 0)), Vector3(0.09, 0.6, 0.1), w, Vector2(5, 0))
+	var hz := -0.035 if arms_forward else 0.0   # how far the upper body hangs forward
+	# legs: hip, knee, ankle, and a shoe
+	for side: float in [1.0, -1.0]:
+		var lt := 0.0 if side > 0.0 else 1.0
+		var x := 0.115 * side
+		var hip := _flat_ring(Vector3(x, 0.93, 0.0), 0.115, 0.125, 5)
+		var knee := _flat_ring(Vector3(x * 1.05, 0.5, -0.015), 0.082, 0.088, 5)
+		var ankle := _flat_ring(Vector3(x * 1.05, 0.1, 0.012), 0.06, 0.066, 5)
+		_loft(st, hip, knee, Vector2(lt, 0))
+		_loft(st, knee, ankle, Vector2(lt, 0))
+		var heel := [Vector3(x * 1.05 - 0.065, 0.0, 0.085), Vector3(x * 1.05 + 0.065, 0.0, 0.085), Vector3(x * 1.05 + 0.07, 0.0, -0.2), Vector3(x * 1.05 - 0.07, 0.0, -0.2)]
+		var top := [Vector3(x * 1.05 - 0.06, 0.11, 0.075), Vector3(x * 1.05 + 0.06, 0.11, 0.075), Vector3(x * 1.05 + 0.06, 0.075, -0.18), Vector3(x * 1.05 - 0.06, 0.075, -0.18)]
+		_loft(st, heel, top, Vector2(lt, 3))
+		_cap(st, top, Vector2(lt, 3))
+	# torso: crotch, hips, waist, chest, and the slope of the shoulders into the neck
+	var t0 := _flat_ring(Vector3(0, 0.8, 0.0), 0.17, 0.12, 6)
+	var t1 := _flat_ring(Vector3(0, 0.98, 0.005), 0.22, 0.15, 6)
+	var t2 := _flat_ring(Vector3(0, 1.15, hz * 0.3), 0.185, 0.13, 6)
+	var t3 := _flat_ring(Vector3(0, 1.4, hz * 0.9), 0.255, 0.16, 6)
+	var t4 := _flat_ring(Vector3(0, 1.52, hz * 1.3), 0.12, 0.1, 6)
+	_cap(st, t0, Vector2(2, 0))
+	_loft(st, t0, t1, Vector2(2, 0))
+	_loft(st, t1, t2, Vector2(2, 0))
+	_loft(st, t2, t3, Vector2(2, 0))
+	_loft(st, t3, t4, Vector2(2, 0))
+	# neck, jaw, brow, crown
+	var hd := hz * 2.2
+	var n0 := _flat_ring(Vector3(0, 1.5, hz * 1.3), 0.07, 0.074, 6)
+	var n1 := _flat_ring(Vector3(0, 1.6, hd - 0.012), 0.085, 0.1, 6)
+	var n2 := _flat_ring(Vector3(0, 1.73, hd - 0.012), 0.122, 0.14, 6)
+	var n3 := _flat_ring(Vector3(0, 1.84, hd + 0.005), 0.092, 0.11, 6)
+	_loft(st, n0, n1, Vector2(3, 1))
+	_loft(st, n1, n2, Vector2(3, 1))
+	_loft(st, n2, n3, Vector2(3, 2))
+	_cap(st, n3, Vector2(3, 2))
+	# arms: shoulder, elbow, wrist, hand. Sleeves to the elbow, bare below.
+	var at := 4.0 if arms_forward else 5.0
+	for side: float in [1.0, -1.0]:
+		var pts: Array[Vector3]
+		if arms_forward:
+			pts = [Vector3(0.285 * side, 1.43, hz), Vector3(0.3 * side, 1.27, -0.25), Vector3(0.25 * side, 1.34, -0.5), Vector3(0.235 * side, 1.31, -0.63)]
+		else:
+			pts = [Vector3(0.29 * side, 1.43, hz), Vector3(0.335 * side, 1.15, 0.01), Vector3(0.33 * side, 0.9, -0.04), Vector3(0.32 * side, 0.79, -0.05)]
+		var rad := [0.078, 0.062, 0.05, 0.032]
+		var rings: Array = []
+		for j in 4:
+			var d := (pts[mini(j + 1, 3)] - pts[maxi(j - 1, 0)]).normalized()
+			rings.append(_ring_about(pts[j], d, float(rad[j]) * (1.25 if j == 2 else 1.0), float(rad[j]), 4))
+		_loft(st, rings[0], rings[1], Vector2(at, 0))
+		_loft(st, rings[1], rings[2], Vector2(at, 1))
+		_loft(st, rings[2], rings[3], Vector2(at, 1))
+		_cap(st, rings[3], Vector2(at, 1))
+	st.index()
 	return st.commit()
+
+
+## The same figure with a second surface: one flat quad the blob_shadow shader lays on the
+## ground as the figure's shadow. kind 0 for the infected, 1 for survivors.
+static func with_shadow(body: ArrayMesh, body_mat: Material, kind: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p: Vector3 in [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(1, 0, 1), Vector3(-1, 0, -1), Vector3(1, 0, 1), Vector3(-1, 0, 1)]:
+		st.set_normal(Vector3.UP)
+		st.set_uv(Vector2.ZERO)
+		st.add_vertex(p)
+	st.commit(body)
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/blob_shadow.gdshader")
+	sm.set_shader_parameter("kind", kind)
+	sm.render_priority = -1
+	body.surface_set_material(0, body_mat)
+	body.surface_set_material(1, sm)
+	return body
+
+
+## n points round an ellipse in the XZ plane, starting on +X: with six, the front and the back
+## each get one flat face.
+static func _flat_ring(c: Vector3, rx: float, rz: float, n: int) -> Array:
+	var out: Array = []
+	for i in n:
+		var a := TAU * i / n
+		out.append(c + Vector3(cos(a) * rx, 0.0, sin(a) * rz))
+	return out
+
+
+## n points round an ellipse perpendicular to dir (for limbs that don't run straight up and down).
+static func _ring_about(c: Vector3, dir: Vector3, ru: float, rv: float, n: int) -> Array:
+	var u := dir.cross(Vector3.RIGHT)
+	if u.length_squared() < 0.01:
+		u = dir.cross(Vector3.BACK)
+	u = u.normalized()
+	var v := dir.cross(u).normalized()
+	var out: Array = []
+	for i in n:
+		var a := TAU * (i + 0.5) / n
+		out.append(c + u * cos(a) * ru + v * sin(a) * rv)
+	return out
+
+
+## Smooth-shaded skin between two rings of the same count, normals facing away from the axis.
+static func _loft(st: SurfaceTool, r0: Array, r1: Array, uv: Vector2) -> void:
+	var n := r0.size()
+	var mid := Vector3.ZERO
+	for i in n:
+		mid += (r0[i] as Vector3) + (r1[i] as Vector3)
+	mid /= n * 2.0
+	var c0 := Vector3.ZERO
+	var c1 := Vector3.ZERO
+	for i in n:
+		c0 += r0[i]
+		c1 += r1[i]
+	c0 /= n
+	c1 /= n
+	var axis := (c1 - c0).normalized()
+	for i in n:
+		var a: Vector3 = r0[i]
+		var b: Vector3 = r0[(i + 1) % n]
+		var c: Vector3 = r1[(i + 1) % n]
+		var d: Vector3 = r1[i]
+		# smooth: each corner's normal points out from its own ring, so neighbouring faces share
+		# vertices (a third of the vertex work on 80,000 bodies) and limbs read as round
+		for q: Array in [[a, c0], [b, c0], [c, c1], [a, c0], [c, c1], [d, c1]]:
+			var p: Vector3 = q[0]
+			var nm := (p - (q[1] as Vector3)).normalized()
+			nm = (nm - axis * nm.dot(axis) * 0.6).normalized()
+			st.set_color(Color.WHITE)
+			st.set_normal(nm)
+			st.set_uv(uv)
+			st.add_vertex(p)
+
+
+## Close a ring with a fan. The normal points along the ring's own facing, away from the origin-side.
+static func _cap(st: SurfaceTool, r: Array, uv: Vector2) -> void:
+	var n := r.size()
+	var c := Vector3.ZERO
+	for p: Vector3 in r:
+		c += p
+	c /= n
+	var nm := ((r[1] as Vector3) - (r[0] as Vector3)).cross((r[2] as Vector3) - (r[0] as Vector3)).normalized()
+	# outward: away from the middle of the body (the chest, about a metre up)
+	if nm.dot(c - Vector3(0.0, 1.05, 0.0)) < 0.0:
+		nm = -nm
+	for i in n:
+		for p: Vector3 in [c, r[i], r[(i + 1) % n]]:
+			st.set_color(Color.WHITE)
+			st.set_normal(nm)
+			st.set_uv(uv)
+			st.add_vertex(p)
 
 
 ## A pitched roof over a w x d footprint whose eaves are at height h: two slopes rising to a

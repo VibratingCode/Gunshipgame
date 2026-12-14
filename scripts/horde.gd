@@ -76,11 +76,23 @@ var dead_basis := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
 var last_spawned := -1
 # set while fire is doing the killing: those bodies are left charred and smouldering
 var burn_kills := false
+var mist_budget := 0
+# the look of the boss being spawned, for the shader: 6 charger, 8 hive carrier
+var seed_tag := 0.0
 # the graphics setting: how many may be alive at once (never more than CAP)
 var max_alive := CAP
 # dev farm: dummies that stand still to be shot (speed 0, never arrive, never block a wave clear)
 const FARM := 4
 var farm_alive := 0
+# Two strains that change how you shoot:
+#   VOLATILE: swollen with gas and glowing white-hot. Kill one and it goes off, taking the pack
+#             around it along, and any other volatile in reach goes off in turn.
+#   HUSK:     long dead and stone cold: all but invisible to the IR, plain as day on the colour TV.
+# zombie.gdshader reads the strain from the whole part of the seed (VOLATILE 2, HUSK 4).
+const VOLATILE := 5
+const HUSK := 6
+var volatile_events: Array = []   # [time to go off, position]
+var husk_alive := 0
 
 # ---------------------------------------------------------------- bosses
 # Rare giants on the same analytic walk: huge, slow, hundreds of hit points, and a trick each.
@@ -96,10 +108,27 @@ const BOSSES := [
 		"burst": 70.0, "brief": "Full of gas. Pop it out there and it takes its friends with it. Let it reach the wall and it takes the wall."},
 	{"id": "colossus", "name": "THE COLOSSUS", "scale": 15.0, "hp": 1400.0, "speed": 0.4, "weight": 500.0, "bounty": 15000, "min_wave": 9, "odds": 0.35,
 		"brief": "Thirty metres tall. Bring the big stuff."},
+	{"id": "charger", "name": "CHARGER", "scale": 4.2, "hp": 130.0, "speed": 4.2, "weight": 220.0, "bounty": 3500, "min_wave": 6, "odds": 0.8,
+		"brief": "Four metres of muscle at a dead sprint. It will be on the wall in minutes: track it and put it down."},
+	{"id": "carrier", "name": "HIVE CARRIER", "scale": 6.5, "hp": 230.0, "speed": 0.6, "weight": 140.0, "bounty": 3200, "min_wave": 7, "odds": 0.8,
+		"spill": 90, "brief": "Its back is a nest. Crack it and ninety runners come out of it, so crack it a long way out."},
 	# never scheduled as a boss: the Golden Pinata wave event sends it in
 	{"id": "pinata", "name": "GOLDEN PINATA", "scale": 1.25, "hp": 4.0, "speed": 3.2, "weight": 1.0, "bounty": 5000, "min_wave": 999, "odds": 0.0,
 		"escape": true, "pinata": true, "brief": "A golden infected sprinting for the wall, stuffed with requisition. Pop it before it gets there."},
 ]
+# Never scheduled as bosses: threats.gd sends these. They walk in to "hold" metres out and stay there.
+const STALKERS := [
+	{"id": "hurler", "name": "HURLER", "scale": 6.0, "hp": 110.0, "speed": 2.4, "weight": 0.0, "bounty": 1800, "min_wave": 2, "hold": [1000.0, 1500.0],
+		"brief": "It throws at aircraft, and it leads a steady orbit. Change speed or height when one is in the air, and kill it."},
+	{"id": "bulwark", "name": "BULWARK", "scale": 8.0, "hp": 320.0, "speed": 2.0, "weight": 0.0, "bounty": 3000, "min_wave": 4, "hold": [900.0, 1300.0], "ward": 80.0,
+		"brief": "It carries a dome and they shelter under it. Rounds burst on the dome: put one at its feet, or wear the dome down."},
+	{"id": "screamer", "name": "SCREAMER", "scale": 5.5, "hp": 140.0, "speed": 2.4, "weight": 0.0, "bounty": 2600, "min_wave": 5, "hold": [1000.0, 1400.0], "jam": 420.0,
+		"brief": "The sensor will not hold still anywhere near it. Precise fire lands wide: use something with a big blast."},
+	{"id": "ashmaw", "name": "ASHMAW", "scale": 7.0, "hp": 260.0, "speed": 2.0, "weight": 0.0, "bounty": 2800, "min_wave": 6, "hold": [900.0, 1300.0], "snuff": 170.0,
+		"brief": "Cold as the ground, and it eats fire. Anything burning near it goes out and feeds it."},
+]
+## zombie indices of the ones that hold out at range
+var hold := {}
 var bosses: Array = []        # {i, def, max_hp, next_brood, pos}
 var boss_events: Array = []   # {type: dead | breach | brood, def, pos}
 var _breaching := -1
@@ -129,11 +158,11 @@ func _ready() -> void:
 	density.resize(DN * DN)
 	dens_build.resize(DN * DN)
 
-	mm = _make_mm(MeshKit.humanoid(true), "res://shaders/zombie.gdshader", CAP)
+	mm = _make_mm(MeshKit.humanoid(true), "res://shaders/zombie.gdshader", CAP, 0)
 	corpse_mm = _make_mm(MeshKit.humanoid(false), "res://shaders/corpse.gdshader", CORPSE_CAP)
 
 
-func _make_mm(mesh: Mesh, shader_path: String, cap: int) -> MultiMesh:
+func _make_mm(mesh: Mesh, shader_path: String, cap: int, shadow_kind := -1) -> MultiMesh:
 	var m := MultiMesh.new()
 	m.transform_format = MultiMesh.TRANSFORM_3D
 	m.use_custom_data = true
@@ -149,7 +178,11 @@ func _make_mm(mesh: Mesh, shader_path: String, cap: int) -> MultiMesh:
 	mi.multimesh = m
 	var mat := ShaderMaterial.new()
 	mat.shader = load(shader_path)
-	mi.material_override = mat
+	if shadow_kind >= 0 and mesh is ArrayMesh:
+		# the figure and, as a second surface, the shadow it throws
+		m.mesh = MeshKit.with_shadow(mesh as ArrayMesh, mat, shadow_kind)
+	else:
+		mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.custom_aabb = AABB(Vector3(-4000, -50, -4000), Vector3(8000, 400, 8000))
 	add_child(mi)
@@ -158,7 +191,7 @@ func _make_mm(mesh: Mesh, shader_path: String, cap: int) -> MultiMesh:
 
 func setup_stadium(spots: Array, defenders: Array[Vector3]) -> void:
 	defender_spots = defenders
-	survivors_mm = _make_mm(MeshKit.humanoid(false), "res://shaders/survivor.gdshader", spots.size() + defenders.size())
+	survivors_mm = _make_mm(MeshKit.humanoid(false), "res://shaders/survivor.gdshader", spots.size() + defenders.size(), 1)
 	var i := 0
 	for s in spots:
 		var p: Vector3 = s[0]
@@ -193,6 +226,8 @@ func spawn(x: float, z: float, speed: float, kind: int, arrive_r: float, s_over 
 	if kind == 2:
 		s = randf_range(1.55, 1.75)
 		hp = 7.0
+	elif kind == VOLATILE:
+		s = randf_range(1.12, 1.25)
 	if s_over > 0.0:
 		s = s_over
 		hp = hp_over
@@ -204,7 +239,7 @@ func spawn(x: float, z: float, speed: float, kind: int, arrive_r: float, s_over 
 	z_t0[i] = time
 	z_v[i] = speed
 	z_L[i] = maxf(r - arrive_r, 0.0)
-	z_seed[i] = randf()
+	z_seed[i] = randf_range(0.0, 0.999) + (2.0 if kind == VOLATILE else (4.0 if kind == HUSK else seed_tag))
 	z_hp[i] = hp
 	z_scale[i] = s
 	z_alive[i] = 1
@@ -218,6 +253,8 @@ func spawn(x: float, z: float, speed: float, kind: int, arrive_r: float, s_over 
 	alive_count += 1
 	if kind == FARM:
 		farm_alive += 1
+	elif kind == HUSK:
+		husk_alive += 1
 	return true
 
 
@@ -276,6 +313,7 @@ static func sector_of(x: float, z: float) -> int:
 func update_sim(dt: float, wave: int) -> void:
 	if mm.visible_instance_count != high:
 		mm.visible_instance_count = high
+	mist_budget = 40
 	if corpse_mm.visible_instance_count != corpse_n:
 		corpse_mm.visible_instance_count = corpse_n
 	# Re-bucket a slice of the moving zombies each frame. Every walker is revisited about
@@ -323,8 +361,9 @@ func update_sim(dt: float, wave: int) -> void:
 				_grid_remove(i)
 				_grid_insert(i, c)
 			dens_build[clampi(int((pz + GRID_HALF) / DBIN), 0, DN - 1) * DN + clampi(int((px + GRID_HALF) / DBIN), 0, DN - 1)] += 1
-			if z_type[i] == FARM:
-				# farm dummies stand still: not a threat, so not the lead contact either
+			if z_type[i] == FARM or (z_type[i] == BOSS and hold.has(i)):
+				# farm dummies stand still, and the ones that hold out at range never come in:
+				# not a threat to the wall, so not the lead contact either
 				continue
 			var rr := sqrt(px * px + pz * pz)
 			if rr < 700.0 and threat_build.size() < 600:
@@ -678,9 +717,15 @@ func _kill_with(i: int, p: Vector2, vel: Vector3) -> void:
 		var sec := sector_of(p.x, p.y)
 		sector_w[sec] = maxf(0.0, sector_w[sec] - w)
 	if z_type[i] == BOSS:
+		hold.erase(i)
 		_boss_down(i, p)
 	elif z_type[i] == FARM:
 		farm_alive -= 1
+	elif z_type[i] == HUSK:
+		husk_alive -= 1
+	elif z_type[i] == VOLATILE and volatile_events.size() < 400:
+		# the gas takes a moment to catch, so a chain of them ripples through a crowd
+		volatile_events.append([time + randf_range(0.07, 0.16), Vector3(p.x, 0.0, p.y)])
 	z_arrived[i] = 0
 	alive_count -= 1
 	mm.set_instance_transform(i, Transform3D(dead_basis, Vector3.ZERO))
@@ -697,6 +742,11 @@ func _kill_with(i: int, p: Vector2, vel: Vector3) -> void:
 		corpse_n += 1
 	if randf() < 0.3:
 		fx.decal(Vector3(p.x, 0.0, p.y), randf_range(1.0, 2.4), 0.62, 0.29, 25.0)
+	# a puff of warm mist off the body: plain on the thermal for a moment, then gone.
+	# Rationed, so a blast that drops a thousand at once doesn't spend the whole particle pool.
+	if mist_budget > 0:
+		mist_budget -= 1
+		fx.particle(true, Vector3(p.x, 1.1 * s, p.y), Vector3(vel.x * 0.15, 1.2 + absf(vel.y) * 0.1, vel.z * 0.15), randf_range(0.25, 0.45), 0.5 * s, 2.2 * s, 0.95, 1, 0.0, 2.5)
 
 
 ## Remove every farm dummy without a trace: no corpse, no kill, no requisition.
@@ -722,6 +772,10 @@ func _remove(i: int) -> void:
 		z_arrived[i] = 0
 	if z_type[i] == FARM:
 		farm_alive -= 1
+	elif z_type[i] == HUSK:
+		husk_alive -= 1
+	elif z_type[i] == BOSS:
+		hold.erase(i)
 	z_alive[i] = 0
 	alive_count -= 1
 	mm.set_instance_transform(i, Transform3D(dead_basis, Vector3.ZERO))
@@ -743,9 +797,14 @@ func _weight(i: int) -> float:
 # ---------------------------------------------------------------- bosses
 ## A boss joins the horde at (x, z). Returns its zombie index, or -1 if the horde is full.
 func spawn_boss(def: Dictionary, x: float, z: float, arrive_r: float, hp: float) -> int:
-	if not spawn(x, z, float(def["speed"]), BOSS, arrive_r, float(def["scale"]), hp):
+	seed_tag = float({"charger": 6.0, "carrier": 8.0, "hurler": 10.0, "bulwark": 12.0, "screamer": 14.0, "ashmaw": 16.0}.get(String(def["id"]), 0.0))
+	var ok := spawn(x, z, float(def["speed"]), BOSS, arrive_r, float(def["scale"]), hp)
+	seed_tag = 0.0
+	if not ok:
 		return -1
 	var i := last_spawned
+	if def.has("hold"):
+		hold[i] = true
 	bosses.append({"i": i, "def": def, "max_hp": hp, "next_brood": time + float(def.get("brood_t", 0.0)), "pos": Vector3(x, 0.0, z)})
 	return i
 

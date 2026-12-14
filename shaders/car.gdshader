@@ -35,6 +35,10 @@ void vertex() {
 
 void fragment() {
 	ALBEDO = sensor_out_at(vh, vcol, wn, length(VERTEX), wp);
+	if (color_mode > 0.5 && vfire < 0.5) {
+		// sun coming off the paint and the glass
+		ALBEDO += sun_glint(wp, wn, normalize(CAMERA_POSITION_WORLD - wp), 22.0) * 0.5 * (1.0 - tv_haze(length(VERTEX)));
+	}
 	if (color_mode > 0.5 && vfire > 0.5) {
 		// still burning: the flames are at the colour of their temperature
 		ALBEDO += glow_rgb(1.3 + 0.3 * vnoise(wp.xz * 2.0 + vec2(sim_time * 3.0, wp.y))) * 0.6;

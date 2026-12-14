@@ -131,6 +131,9 @@ global uniform float grid_power;
 // up to two illumination flares hanging over the AO: xyz position, w brightness
 global uniform vec4 flare_a;
 global uniform vec4 flare_b;
+// the two brightest fireballs burning right now: xyz position, w size (0 = none)
+global uniform vec4 blast_a;
+global uniform vec4 blast_b;
 // persistent battle damage over the AO (+-3400 m): r = scorched and burnt out
 global uniform sampler2D scorch_map;
 
@@ -154,15 +157,95 @@ vec3 flare_light(vec3 p, vec3 n) {
 			sum += vec3(f.w * lambert / (1.0 + l2 / 120000.0));
 		}
 	}
-	return sum * vec3(1.0, 0.86, 0.66);
+	sum *= vec3(1.0, 0.86, 0.66);
+	// an explosion lights up the street it goes off in, orange, for as long as the fireball lasts
+	for (int i = 0; i < 2; i++) {
+		vec4 f = i == 0 ? blast_a : blast_b;
+		if (f.w > 0.0) {
+			vec3 d = f.xyz - p;
+			float l2 = dot(d, d);
+			float lambert = max(dot(n, d * inversesqrt(max(l2, 1.0))), 0.0) * 0.6 + 0.4;
+			sum += vec3(1.0, 0.58, 0.26) * min(f.w, 3.0) * lambert / (1.0 + l2 / (2600.0 * f.w * f.w));
+		}
+	}
+	return sum;
 }
 
-// As tv_light(), plus flare light, for surfaces that know where they are.
+// ---------------------------------------------------------------- shadows
+// The height of whatever stands at each point of the AO (+-3400 m), drawn from overhead at load
+// (main.gd _bake_height): buildings, walls, trees, vehicles, hills. r = metres / 256.
+global uniform sampler2D height_map : filter_linear, repeat_disable;
+// the SHADOWS graphics option: 0 turns the whole march off
+global uniform float shadow_k;
+
+float height_at(vec2 xz) {
+	return textureLod(height_map, (xz + 3400.0) / 6800.0, 0.0).r * 256.0;
+}
+
+// How much of a light in direction `dir` reaches p: 1 in the open, 0 in the shadow of something
+// taller. A march through the height map, the steps lengthening and the edge softening with
+// distance from whatever throws the shadow.
+float shade_from(vec3 p, vec3 n, vec3 dir) {
+	if (shadow_k < 0.5 || max(abs(p.x), abs(p.z)) > 3390.0) {
+		return 1.0;
+	}
+	vec3 o = p + n * 2.6 + vec3(0.0, 0.45, 0.0);
+	float lit = 1.0;
+	// each spot on the ground staggers its steps a little differently, so the gaps between them
+	// come out as a soft edge instead of bands
+	float jit = 0.72 + 0.56 * hash12(p.xz * 3.7 + p.y);
+	float t = 1.2;
+	for (int i = 0; i < 16; i++) {
+		vec3 q = o + dir * (t * jit);
+		float d = q.y - height_at(q.xz);
+		lit = min(lit, smoothstep(-0.25 - 0.05 * t, 0.35 + 0.05 * t, d));
+		t = t * 1.33 + 0.7;
+	}
+	return lit;
+}
+
+// Standing close under a wall, less of the sky can see you: 0 in the open, up to 1 in a narrow alley.
+float sky_blocked(vec3 p, vec3 n) {
+	if (shadow_k < 0.5) {
+		return 0.0;
+	}
+	vec2 c = p.xz + n.xz * 3.0;
+	float y = p.y + 0.6;
+	float o = 0.0;
+	o += clamp((height_at(c + vec2(5.0, 1.5)) - y) / 14.0, 0.0, 1.0);
+	o += clamp((height_at(c + vec2(-5.0, -1.5)) - y) / 14.0, 0.0, 1.0);
+	o += clamp((height_at(c + vec2(-1.5, 5.0)) - y) / 14.0, 0.0, 1.0);
+	o += clamp((height_at(c + vec2(1.5, -5.0)) - y) / 14.0, 0.0, 1.0);
+	return o * 0.25;
+}
+
+// Broken cloud drifting over on the wind: where its shadow falls the sun goes in.
+float cloud_shade(vec2 xz) {
+	float c = fbm(xz * 0.0011 + vec2(sim_time * 0.009, sim_time * 0.004));
+	return 1.0 - 0.6 * smoothstep(0.5, 0.68, c);
+}
+
+// The sun's own reflection off something shiny, seen from `view` (unit, toward the camera). Linear.
+vec3 sun_glint(vec3 wp, vec3 n, vec3 view, float tight) {
+	vec3 sd = normalize(sun_dir);
+	float sp = pow(max(dot(reflect(-sd, n), view), 0.0), tight);
+	if (sp < 0.003) {
+		return vec3(0.0);
+	}
+	return srgb_lin(sun_col) * sp * 3.0 * shade_from(wp, n, sd) * cloud_shade(wp.xz);
+}
+
+// As tv_light(), plus shadows, cloud and flare light, for surfaces that know where they are.
 vec3 tv_light_at(vec3 c, vec3 n, float dist, vec3 wp) {
 	vec3 sd = normalize(sun_dir);
 	float sun = max(dot(n, sd), 0.0);
-	float skyl = 0.55 + 0.45 * n.y;
-	vec3 lit = c * (sun_col * sun + amb_col * skyl + flare_light(wp, n));
+	if (sun > 0.0) {
+		sun *= shade_from(wp, n, sd) * cloud_shade(wp.xz);
+	}
+	float skyl = (0.55 + 0.45 * n.y) * (1.0 - 0.5 * sky_blocked(wp, n));
+	// what the sun doesn't reach still gets a little of it bounced back off the ground
+	vec3 bounce = sun_col * vec3(0.09, 0.08, 0.065) * (1.0 - 0.6 * n.y);
+	vec3 lit = c * (sun_col * sun + amb_col * skyl + bounce + flare_light(wp, n));
 	return srgb_lin(mix(lit, sky_col, tv_haze(dist)));
 }
 

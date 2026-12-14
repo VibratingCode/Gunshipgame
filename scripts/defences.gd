@@ -266,7 +266,7 @@ func _shoot(from: Vector3, to: Vector3, speed: float, kind: String, heat: float,
 func _credit(kind: String, k: int, pos: Vector3) -> void:
 	if k <= 0:
 		return
-	main.add_kills(k, pos, false)
+	main.add_kills(k, pos, false, false)
 	tally[kind] = int(tally.get(kind, 0)) + k
 
 
