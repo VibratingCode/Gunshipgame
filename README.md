@@ -54,10 +54,31 @@ moon, stampede, sensor icing, supply line cut, second front, brute column, after
 brought a friend) and strange (powder keg, golden pinata, Saturday night, conga line, cold snap, molasses,
 the audit, the quiet).
 
+## FPS mode: Ranger 6
+
+**Fight on foot** (G on the title screen) puts you on the ground in front of the wall with a rifle, and
+the AI flies Spectre 2-1 overhead (`scripts/fps.gd`, weapon models in `scripts/gun_kit.gd`).
+
+- The infected still only want the refuge. They don't chase you, they walk through you: anything in
+  arm's reach tears at you as it passes, and a boss reaches as far as it is big. Health comes back after
+  a few seconds out of contact. Go down and the sortie is over.
+- **1 M4A1** (red dot), **2 M249 SAW**, **3 M870** shotgun, **4 M320** 40 mm, **5 laser designator**.
+  Rounds go through a body or two, headshots hit 2.5x, and small arms barely scratch a boss.
+- The **designator** is how you kill the big things: click and Spectre puts a 105 on the spot (six
+  seconds between rounds), hold and its 40 mm walks onto it. It refuses anything within 35 m of you, and
+  it can be masked by buildings until the orbit comes round.
+- Spectre leaves the 90 m round you alone and works the crowds further out.
+- Ammunition: the crate where you started refills your pouches, and so does clearing a wave.
+- WASD move, Shift sprint, Space jump, LMB fire, RMB sights, wheel / 1-5 / Q E weapon, R reload,
+  Tab map, X IR / TV. No controller support on foot yet.
+
+`godot --path . --audio-driver Dummy -- --autotest --fps` runs it through every weapon; `--fps-guns`
+photographs each model side on, at the hip and down the sights.
+
 ## Title screen
 
 The live AO plays out behind the menu. **Deploy** (Enter) takes you to the pre-sortie loadout, **Fly CAS**
-(C) puts you in the A-10 (see CAS mode), and **Settings** (Esc) opens sensitivity, invert Y, volume, sensor,
+(C) puts you in the A-10 (see CAS mode), **Fight on foot** (G) puts you on the ground (see FPS mode), and **Settings** (Esc) opens sensitivity, invert Y, volume, sensor,
 palette, the dev farm and the career wipe. On the right
 is the list of areas of operations (W / S or click) with each one's threat rating and your best day and wave,
 and a briefing for the selected AO with a live plan view of its approaches and the horde already on them.
@@ -763,7 +784,7 @@ When it is, the sortie ends in **CAMPAIGN COMPLETE** with a 25,000 RP bonus, and
 Settings (Esc on the title or the pause menu) has three tabs:
 
 - **General:** sensitivity, invert Y, volume, sensor, IR palette, tutorial, dev farm, reset progress.
-- **Graphics:** windowed or fullscreen, vsync, render scale (below 100% uses FSR upscaling), MSAA
+- **Graphics:** windowed or fullscreen, vsync, frame limit (30 to 144 or none; 60 by default, never above 60 in menus, 15 when the window is in the background), render scale (below 100% uses FSR upscaling), MSAA
   off / 2× / 4×, the maximum infected alive (30,000 / 50,000 / 80,000; lower it if the late waves stutter),
   weather effects on the lens.
 - **Controls:** click any action and press the key you want for it; a key already in use swaps over.
@@ -772,7 +793,7 @@ Settings (Esc on the title or the pause menu) has three tabs:
 **Controller:** left stick look, right stick fly (up/down altitude, left/right orbit), right trigger fire,
 left trigger zoom in, A point track, B zoom out, X reload / restock, Y tactical map, bumpers previous / next
 weapon, D-pad up/down throttle and left/right time compression, Back armory, Start pause, stick clicks
-orbit over the sensor / orbit home. In menus the left stick moves the pointer and A clicks.
+orbit over the sensor / orbit home. In menus the left stick moves the pointer and A clicks. On the aircraft and difficulty screens the D-pad or the bumpers move the highlight and A or Start takes it (B goes back). On the perk screen the bumpers or D-pad choose a card, A or Start takes it and X rerolls. In the armory the bumpers or D-pad change tab, X restocks everything aboard, B leaves it to look around and Start begins the wave; in flight during the prep, Back reopens it. Hold LB and press a face button for the actions that had no button: A calls the A-10, X changes the fuze, Y switches IR / TV, B changes the palette, Back declutters the HUD (a tap of LB alone is still previous weapon). With a controller plugged in, every prompt, the F1 help and Settings > Controls show the controller layout by default; touching the keyboard or mouse switches the prompts back, and the SHOWING button on the Controls tab flips that screen by hand.
 
 **Tutorial:** your first sortie walks you through it one step at a time, ticking over as you do each
 thing: slew, zoom, fire, weapons, point track, the map, the sensors, the armory, flying, ground ops. Turn

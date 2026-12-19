@@ -448,6 +448,122 @@ func nearest(pos: Vector3, radius: float) -> int:
 	return best
 
 
+## The first zombie a bullet meets along a ray, out to max_t metres: each one is a standing
+## cylinder as tall and as wide as it is. `skip` holds the ones a round has already gone through.
+## Returns {i, t, head}, or {} for a miss.
+func ray_hit(from: Vector3, dir: Vector3, max_t: float, skip: Array = []) -> Dictionary:
+	var hl := Vector2(dir.x, dir.z).length()
+	var a := hl * hl
+	var step := 4.0 / maxf(hl, 0.02)
+	var n := mini(int(max_t / step) + 2, 260)
+	var best := -1
+	var bt := max_t
+	var by := 0.0
+	var bh := 1.0
+	var seen := {}
+	for k in n:
+		var ts := minf(k * step, max_t)
+		if ts > bt + 14.0 / maxf(hl, 0.02):
+			break
+		var cx := clampi(int((from.x + dir.x * ts + GRID_HALF) / CELL), 0, GN - 1)
+		var cz := clampi(int((from.z + dir.z * ts + GRID_HALF) / CELL), 0, GN - 1)
+		for oz in range(maxi(cz - 1, 0), mini(cz + 1, GN - 1) + 1):
+			for ox in range(maxi(cx - 1, 0), mini(cx + 1, GN - 1) + 1):
+				var ci := oz * GN + ox
+				if seen.has(ci):
+					continue
+				seen[ci] = true
+				var i := head[ci]
+				while i >= 0:
+					var nxt := z_next[i]
+					if not skip.is_empty() and i in skip:
+						i = nxt
+						continue
+					var p := pos_of(i)
+					var s := z_scale[i]
+					var r := 0.36 * s
+					var top := 1.84 * s
+					var ex := from.x - p.x
+					var ez := from.z - p.y
+					var cc := ex * ex + ez * ez - r * r
+					var t := 0.0
+					var t_out := max_t
+					if a > 0.000001:
+						var b := 2.0 * (ex * dir.x + ez * dir.z)
+						var disc := b * b - 4.0 * a * cc
+						if disc < 0.0:
+							i = nxt
+							continue
+						var sq := sqrt(disc)
+						t = (-b - sq) / (2.0 * a)
+						t_out = (-b + sq) / (2.0 * a)
+						if t_out < 0.0:
+							i = nxt
+							continue
+						t = maxf(t, 0.0)
+					elif cc > 0.0:
+						i = nxt
+						continue
+					var y := from.y + dir.y * t
+					if y > top:
+						# over its head on the way in: it may still come down through the crown
+						if dir.y >= 0.0 or from.y + dir.y * t_out > top:
+							i = nxt
+							continue
+						t = (from.y - top) / -dir.y
+						y = top
+					elif y < 0.0:
+						if dir.y <= 0.0 or from.y + dir.y * t_out < 0.0:
+							i = nxt
+							continue
+						t = -from.y / dir.y
+						y = 0.0
+					if t < bt:
+						bt = t
+						best = i
+						by = y
+						bh = top
+					i = nxt
+	if best < 0:
+		return {}
+	return {"i": best, "t": bt, "head": by > bh * 0.84}
+
+
+## One round into one zombie. Returns true if that killed it.
+func hurt(i: int, dmg: float, from: Vector3, fling: float) -> bool:
+	if z_alive[i] == 0:
+		return false
+	if z_type[i] == BOSS:
+		dmg = maxf(dmg - BOSS_ARMOR, dmg * 0.15)
+	z_hp[i] -= dmg
+	if z_hp[i] > 0.0:
+		return false
+	kill(i, pos_of(i), from, fling)
+	return true
+
+
+## How much is within arm's reach of someone standing at pos: a walker counts one, a brute more,
+## and a boss a great deal (and reaches as far as it is big).
+func mauling(pos: Vector3, reach: float) -> float:
+	var m := 0.0
+	var R := reach + 8.0
+	var cx0 := clampi(int((pos.x - R + GRID_HALF) / CELL), 0, GN - 1)
+	var cx1 := clampi(int((pos.x + R + GRID_HALF) / CELL), 0, GN - 1)
+	var cz0 := clampi(int((pos.z - R + GRID_HALF) / CELL), 0, GN - 1)
+	var cz1 := clampi(int((pos.z + R + GRID_HALF) / CELL), 0, GN - 1)
+	for cz in range(cz0, cz1 + 1):
+		for cx in range(cx0, cx1 + 1):
+			var i := head[cz * GN + cx]
+			while i >= 0:
+				if z_type[i] != FARM:
+					var p := pos_of(i)
+					var rr := reach + (z_scale[i] - 1.0) * 0.5
+					if (p.x - pos.x) * (p.x - pos.x) + (p.y - pos.z) * (p.y - pos.z) < rr * rr:
+						m += 8.0 if z_type[i] == BOSS else (2.5 if z_type[i] == 2 else 1.0)
+				i = z_next[i]
+	return m
+
+
 ## High-explosive effect: certain kill inside r_kill, probabilistic fragment wounds out to r_frag.
 ## Returns the number killed. r_in / r_out restrict it to an annulus (an expanding shock front).
 func blast(center: Vector3, r_kill: float, r_frag: float, dmg: float, fling: float, r_in := 0.0, r_out := INF, spare_boss := false) -> int:

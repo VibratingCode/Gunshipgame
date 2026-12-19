@@ -29,6 +29,48 @@ const CAS_CONTROLS := [
 	"1-5 / Q E  stores: gun, Mk-82, GBU-12, Maverick, rockets     Y  fuze     TAB  map     X  IR / TV",
 	"Land on the FARP strip (gear comes down by itself), stop, and you're rearmed and refuelled. Look up past 140 kt to take off.",
 ]
+const FPS_CONTROLS := [
+	"MOUSE  look     LMB  fire     RMB  aim down the sights     WHEEL / 1-5 / Q E  weapon     R  reload",
+	"W A S D  move     SHIFT  sprint     SPACE  jump     TAB  map     X  IR / TV     F  palette",
+	"1 M4   2 SAW   3 shotgun   4 40 mm   5 laser designator: click for one of Spectre's 105s on the spot, hold for the 40 mm",
+	"They walk for the wall, not for you: stay out of arm's reach. The crate where you started refills your ammunition.",
+]
+const PAD_CONTROLS := [
+	"L STICK  slew sensor     RT  fire (hold: charge / consent)     LT  zoom in     B  zoom step     A  point track + auto lead",
+	"LB / RB  weapons     X  reload / restock     Y  tactical map     L3  orbit over sensor point     R3  orbit home",
+	"R STICK  altitude and orbit radius     D-PAD UP / DOWN  throttle     D-PAD LEFT / RIGHT  time     BACK  armory     START  pause",
+	"HOLD LB +   A  A-10     X  fuze     Y  IR / TV     B  palette     BACK  declutter",
+]
+const PAD_HELP := [
+	["SENSOR", ""],
+	["Left stick", "Slew the sensor; it stays locked on the ground as you orbit"],
+	["LT  /  B", "Zoom in smoothly  /  step through the zoom presets"],
+	["A", "Point track: follow the infected under the crosshair; weapons lead it automatically"],
+	["LB + Y", "Sensor: IR imager or the daylight colour TV camera"],
+	["LB + B", "Palette: white-hot, black-hot, ironbow false colour, DISCO"],
+	["Y", "Tactical map"],
+	["WEAPONS", ""],
+	["RT", "Fire. Hold to spin up rotaries, charge the railgun, give nuclear consent"],
+	["LB  /  RB", "Previous / next weapon (tap LB; held, it is the chord button)"],
+	["X", "Reload a gun. Paid restocks wait for the prep between waves"],
+	["LB + X", "Fuze: impact / airburst / delay, on cannons, missiles and bombs"],
+	["LB + A", "Call the A-10 (the Hawg has to be in the loadout)"],
+	["AIRCRAFT", ""],
+	["Right stick", "Up / down altitude, left / right orbit radius"],
+	["D-pad up / down", "Throttle"],
+	["D-pad left / right", "Time compression x1 to x8"],
+	["L3  /  R3", "Move the orbit over the sensor point  /  back over the refuge"],
+	["LB + Back", "HUD declutter: full / minimal / clean"],
+	["Start", "Pause and settings"],
+	["BETWEEN WAVES", ""],
+	["Perk screen", "D-pad or bumpers choose a card, A or Start takes it, X rerolls"],
+	["Back", "Armory, only in the two minutes of prep. It is shut while a wave is on"],
+	["In the armory", "Bumpers or D-pad change tab, left stick + A to buy and equip, X restocks all"],
+	["B  /  Start", "Leave the armory to look around  /  begin the next wave"],
+	["MENUS", ""],
+	["Left stick + A", "Move the pointer and click"],
+	["D-pad / bumpers", "Move the highlight on the aircraft and difficulty screens; A confirms, B goes back"],
+]
 const HELP := [
 	["SENSOR", ""],
 	["Mouse / arrow keys", "Slew the sensor; it stays locked on the ground as you orbit"],
@@ -179,7 +221,7 @@ func _feel(sz: Vector2, c: Vector2) -> void:
 	if streak >= 10 and main.hud_mode == 0:
 		var x := 56.0
 		# in the A-10 the speed and throttle block sits at mid-height, so drop below it
-		var y := sz.y * 0.5 + (120.0 if main.mode == "cas" else -16.0)
+		var y := sz.y * 0.5 + (120.0 if main.mode == "cas" else (-60.0 if main.mode == "fps" else -16.0))
 		var tier: int = main.streak_tier
 		var left := clampf(1.0 - (now - float(main.streak_t)) / float(main.STREAK_HOLD), 0.0, 1.0)
 		var fresh := clampf(1.0 - (now - float(main.streak_t)) / 0.18, 0.0, 1.0)
@@ -241,9 +283,9 @@ func _draw() -> void:
 		_radio(sz)
 		return
 	var mode: int = main.hud_mode
-	if st != TITLE and main.mode == "cas":
-		# the A-10's HUD in place of the gunship's sensor symbology
-		main.cas.draw_hud(self, sz, c)
+	if st != TITLE and main.mode != "gunship":
+		# the A-10's HUD, or the rifleman's, in place of the gunship's sensor symbology
+		(main.cas if main.mode == "cas" else main.fps).draw_hud(self, sz, c)
 		if mode < 2:
 			_markers(sz, c)
 			_ordnance(sz, c)
@@ -660,7 +702,8 @@ func _bottom(sz: Vector2) -> void:
 	if not main.wave_active and main.wave > 0 and main.state == PLAYING and main.intermission > 0.0:
 		var left := int(ceil(main.intermission))
 		if main.prep:
-			txt(Vector2(sz.x * 0.5, 100.0), "PREP  %d:%02d  //  [%s] ARMORY  //  [ENTER] START WAVE %d" % [left / 60, left % 60, String(main.key_name("armory")), main.wave + 1], ACCENT if left > 15 else WARN, 20, 1, font_b)
+			var keys_s := "(BACK) ARMORY, THEN (START) BEGINS WAVE %d" % (main.wave + 1) if main.pad_active else "[%s] ARMORY  //  [ENTER] START WAVE %d" % [String(main.key_name("armory")), main.wave + 1]
+			txt(Vector2(sz.x * 0.5, 100.0), "PREP  %d:%02d  //  %s" % [left / 60, left % 60, keys_s], ACCENT if left > 15 else WARN, 20, 1, font_b)
 			_forecast_line(Vector2(sz.x * 0.5, 124.0), 14, 1)
 		else:
 			txt(Vector2(sz.x * 0.5, 140.0), "NEXT WAVE IN %d" % left, FG, 20, 1, font_b)
@@ -938,6 +981,10 @@ func _tac_map(sz: Vector2) -> void:
 			var tp: Vector2 = w2s.call(main.cas.task["pos"])
 			draw_arc(tp, 9.0, 0, TAU, 20, ACCENT, 2.0)
 			txt(tp + Vector2(12, 4), "TASK", ACCENT, 12, 0, font_b)
+	elif main.mode == "fps":
+		var rp6: Vector2 = w2s.call(main.fps.pos)
+		draw_circle(rp6, 4.5, ACCENT)
+		txt(rp6 + Vector2(8, 4), "RANGER 6", ACCENT, 12, 0, font_b)
 	# the landmarks, standing or not
 	for lm in main.world.get("landmarks", []):
 		var lp: Vector2 = w2s.call(lm["pos"])
@@ -1030,14 +1077,15 @@ func _footprint() -> Array:
 
 
 func _help(sz: Vector2) -> void:
-	var w := 820.0
-	var hgt := HELP.size() * 22.0 + 70.0
+	var w := 960.0 if main.show_pad() else 820.0
+	var rows: Array = PAD_HELP if main.show_pad() else HELP
+	var hgt := rows.size() * 22.0 + 70.0
 	var r := Rect2(Vector2((sz.x - w) * 0.5, (sz.y - hgt) * 0.5), Vector2(w, hgt))
 	draw_rect(r, Color(0, 0, 0, 0.88))
 	draw_rect(r, DIM, false, 1.0)
-	txt(Vector2(r.get_center().x, r.position.y + 30), "CONTROLS  //  F1 TO CLOSE", FG, 18, 1, font_b)
+	txt(Vector2(r.get_center().x, r.position.y + 30), "CONTROLLER  //  F1 TO CLOSE" if main.show_pad() else "CONTROLS  //  F1 TO CLOSE", FG, 18, 1, font_b)
 	var y := r.position.y + 58.0
-	for row in HELP:
+	for row in rows:
 		if String(row[1]) == "":
 			txt(Vector2(r.position.x + 24, y), String(row[0]), GOOD, 13, 0, font_b)
 		else:
@@ -1081,7 +1129,7 @@ func _pause_menu(sz: Vector2, c: Vector2) -> void:
 			buttons.append([br, String(item[1])])
 		y += 56.0
 	y += 20.0
-	for l in (CAS_CONTROLS if main.mode == "cas" else CONTROLS):
+	for l in (CAS_CONTROLS if main.mode == "cas" else (FPS_CONTROLS if main.mode == "fps" else (PAD_CONTROLS if main.show_pad() else CONTROLS))):
 		txt(Vector2(c.x, y), String(l), DIM, 12, 1)
 		y += 20.0
 	if main.menu_panel == "settings":
@@ -1135,6 +1183,7 @@ func _settings_panel(sz: Vector2, c: Vector2) -> void:
 			y = _settings_rows(c.x, y, mouse, [
 				["DISPLAY", "FULLSCREEN" if main.fullscreen else "WINDOWED", "gfx:full", "gfx:full"],
 				["VSYNC", "ON" if main.vsync else "OFF", "gfx:vsync", "gfx:vsync"],
+				["FRAME LIMIT", "NONE" if int(main.fps_cap) == 0 else "%d FPS" % int(main.fps_cap), "gfx:fps-", "gfx:fps+"],
 				["RENDER SCALE", "%d%%" % int(round(float(main.render_scale) * 100.0)), "gfx:scale-", "gfx:scale+"],
 				["ANTI-ALIASING", "OFF" if int(main.msaa) == 0 else "MSAA %dX" % int(main.msaa), "gfx:msaa", "gfx:msaa"],
 				["MAX INFECTED ALIVE", String(caps.get(int(main.horde_cap), str(main.horde_cap))), "gfx:cap-", "gfx:cap+"],
@@ -1142,7 +1191,7 @@ func _settings_panel(sz: Vector2, c: Vector2) -> void:
 				["SHADOWS", "ON" if main.shadows_on else "OFF", "gfx:shadow", "gfx:shadow"],
 				["EXPLOSION DETAIL", ["LOW", "NORMAL", "HIGH"][int(main.fx_level)], "gfx:fx-", "gfx:fx+"],
 			])
-			_wrap(Vector2(panel.position.x + 60, y + 24), "Render scale below 100% uses AMD FSR upscaling. Lower the infected cap if the late waves stutter: the spawner holds the rest of the wave back until there's room.", panel.size.x - 120.0, 13, Color(FG, 0.55))
+			_wrap(Vector2(panel.position.x + 60, y + 24), "The frame limit is what keeps the machine cool; menus never draw faster than 60. Render scale below 100% uses FSR upscaling. Lower the infected cap if late waves stutter.", panel.size.x - 120.0, 13, Color(FG, 0.55))
 		3:
 			_controls_list(Rect2(Vector2(panel.position.x + 28, y - 12), Vector2(panel.size.x - 56, 400)), mouse)
 	var cr := Rect2(Vector2(c.x - 150, panel.end.y - 58), Vector2(300, 40))
@@ -1154,25 +1203,47 @@ func _settings_panel(sz: Vector2, c: Vector2) -> void:
 
 ## Key bindings: click an action, then press the key you want for it.
 func _controls_list(r: Rect2, mouse: Vector2) -> void:
+	var pad: bool = main.show_pad()
+	# on a controller the same actions are listed with their buttons, plus the ones that have no key
 	var acts: Array = main.DEFAULT_KEYS.keys()
-	var per := ceili(acts.size() / 2.0)
+	var extra := [["LOOK / SLEW", "L STICK"], ["FIRE", "RT"], ["ZOOM IN", "LT"], ["PAUSE", "START"]] if pad else []
+	var n: int = acts.size() + extra.size()
+	var per := ceili(n / 2.0)
 	var cw := (r.size.x - 16.0) * 0.5
-	for i in acts.size():
-		var a := String(acts[i])
+	for i in n:
 		var row := Rect2(Vector2(r.position.x + (i / per) * (cw + 16.0), r.position.y + (i % per) * 28.0), Vector2(cw, 25))
-		var waiting: bool = main.rebinding == a
 		var hot := row.has_point(mouse)
+		if pad:
+			var lab: String = String(extra[i][0]) if i < extra.size() else String(main.KEY_LABELS.get(String(acts[i - extra.size()]), ""))
+			var btn: String = String(extra[i][1]) if i < extra.size() else String(main.PAD_LABELS.get(String(acts[i - extra.size()]), "-"))
+			draw_rect(row, Color(1, 1, 1, 0.04))
+			ui_txt(row.position + Vector2(10, 18), lab, FG, 13)
+			ui_txt(Vector2(row.end.x - 10, row.position.y + 18), btn, ACCENT, 13, 2, true)
+			continue
+		var a := String(acts[i])
+		var waiting: bool = main.rebinding == a
 		draw_rect(row, Color(ACCENT, 0.25) if waiting else Color(1, 1, 1, 0.12 if hot else 0.04))
 		ui_txt(row.position + Vector2(10, 18), String(main.KEY_LABELS.get(a, a)), FG, 13)
-		var kn: String = "PRESS A KEY..." if waiting else String(main.key_name(a))
+		var kn: String = "PRESS A KEY..." if waiting else String(main.bound_key(a))
 		ui_txt(Vector2(row.end.x - 10, row.position.y + 18), kn, ACCENT if waiting else GOOD, 13, 2, true)
 		buttons.append([row, "bind:" + a])
 	var by := r.position.y + per * 28.0 + 8.0
-	var rr := Rect2(Vector2(r.get_center().x - 130, by), Vector2(260, 32))
-	draw_rect(rr, Color(1, 1, 1, 0.16 if rr.has_point(mouse) else 0.06))
-	draw_rect(rr, DIM, false, 1.0)
-	ui_txt(Vector2(rr.get_center().x, rr.position.y + 22), "RESET TO DEFAULTS", FG, 14, 1, true)
-	buttons.append([rr, "bind:reset"])
+	# which layout this screen shows: the controller's when one is plugged in, unless you say otherwise
+	var vr := Rect2(Vector2(r.get_center().x - 270, by), Vector2(260, 32))
+	draw_rect(vr, Color(ACCENT, 0.3 if vr.has_point(mouse) else 0.14))
+	draw_rect(vr, ACCENT, false, 1.0)
+	ui_txt(Vector2(vr.get_center().x, vr.position.y + 22), "SHOWING: CONTROLLER" if pad else "SHOWING: KEYBOARD", FG, 14, 1, true)
+	buttons.append([vr, "bind:view"])
+	var rr := Rect2(Vector2(r.get_center().x + 10, by), Vector2(260, 32))
+	if not pad:
+		draw_rect(rr, Color(1, 1, 1, 0.16 if rr.has_point(mouse) else 0.06))
+		draw_rect(rr, DIM, false, 1.0)
+		ui_txt(Vector2(rr.get_center().x, rr.position.y + 22), "RESET TO DEFAULTS", FG, 14, 1, true)
+		buttons.append([rr, "bind:reset"])
+	else:
+		ui_txt(Vector2(rr.get_center().x, rr.position.y + 22), "CONTROLLER BUTTONS ARE FIXED", Color(FG, 0.5), 12, 1)
+		ui_txt(Vector2(r.get_center().x, by + 50), "LB + a face button is the second row of actions. A tap of LB alone is previous weapon.", Color(FG, 0.5), 12, 1)
+		return
 	_wrap(Vector2(r.position.x, by + 54), "Fixed: number keys select weapons, SPACE zooms, ESC pauses, F1 help, F9 dev farm. Controller: left stick look, right stick fly, RT fire, LT zoom, A track, B zoom out, X reload, Y map, bumpers weapons, D-pad throttle and time, Back armory, Start pause. In menus the left stick moves the pointer and A clicks.", r.size.x, 12, Color(FG, 0.5))
 
 
@@ -1510,7 +1581,7 @@ static func ao_category(a: Dictionary) -> String:
 
 func _edge_blocks(sz: Vector2) -> Array[Rect2]:
 	var out: Array[Rect2] = []
-	if main.mode == "cas" or int(main.hud_mode) != 0:
+	if main.mode != "gunship" or int(main.hud_mode) != 0:
 		return out
 	var n: int = main.arsenal.equipped().size()
 	out.append(Rect2(40.0, 50.0, 360.0, 235.0))
@@ -1692,6 +1763,9 @@ func _menu(sz: Vector2, preflight: bool) -> void:
 			_armory_card(hover_row, mouse, sz)
 
 	var label := "LAUNCH SORTIE  [ENTER]" if preflight else ("START WAVE %d  [ENTER]" % (main.wave + 1) if in_prep else "DEPLOY  [SPACE]")
+	if main.pad_active:
+		label = "LAUNCH SORTIE  (START)" if preflight else ("START WAVE %d  (START)" % (main.wave + 1) if in_prep else "DEPLOY  (START)")
+		txt(Vector2(x0, sz.y - 42), "LB / RB  TABS     (X)  RESTOCK ALL     (B)  %s" % ("BACK" if preflight else "LOOK AROUND"), DIM, 12)
 	var dr := Rect2(Vector2(x0 + w * 0.5 - 150, sz.y - 70), Vector2(300, 44))
 	draw_rect(dr, Color(1, 1, 1, 0.22 if dr.has_point(mouse) else 0.1))
 	draw_rect(dr, FG, false, 2.0)
@@ -1702,7 +1776,7 @@ func _menu(sz: Vector2, preflight: bool) -> void:
 		var lr := Rect2(Vector2(dr.position.x - 244, dr.position.y), Vector2(220, 44))
 		draw_rect(lr, Color(1, 1, 1, 0.14 if lr.has_point(mouse) else 0.05))
 		draw_rect(lr, DIM, false, 1.0)
-		txt(Vector2(lr.get_center().x, lr.position.y + 28), "LOOK AROUND  [%s]" % String(main.key_name("armory")), FG, 14, 1, font_b)
+		txt(Vector2(lr.get_center().x, lr.position.y + 28), "LOOK AROUND  (B)" if main.pad_active else "LOOK AROUND  [%s]" % String(main.key_name("armory")), FG, 14, 1, font_b)
 		buttons.append([lr, "deploy"])
 	# top up everything aboard in one go
 	var all_price: int = ars.restock_all_price()
@@ -1795,10 +1869,12 @@ func _perk_screen(sz: Vector2) -> void:
 		var r := Rect2(Vector2(x, c.y - ch * 0.5), Vector2(cw, ch))
 		var rar := int(p["rarity"])
 		var col: Color = rcol[rar]
-		var hot := r.has_point(mouse)
+		var hot: bool = r.has_point(mouse) or (main.pad_active and i == int(main.perk_sel))
 		draw_rect(r, Color(0, 0, 0, 0.6))
 		draw_rect(r, Color(col, 0.18 if hot else 0.06))
 		draw_rect(r, col, false, 2.5 if hot else 1.5)
+		if main.pad_active and i == int(main.perk_sel):
+			txt(Vector2(r.get_center().x, r.end.y + 20), "(A) TAKE   LB / RB CHOOSE", col, 12, 1, font_b)
 		txt(r.position + Vector2(cw * 0.5, 30), "[%d]" % (i + 1), Color(col, 0.7), 14, 1, font_b)
 		txt(r.position + Vector2(cw * 0.5, 74), String(p["name"]), col, 20, 1, font_b)
 		txt(r.position + Vector2(cw * 0.5, 98), String(Perks.RARITY[rar]), Color(col, 0.75), 12, 1, font_b)
@@ -1814,7 +1890,7 @@ func _perk_screen(sz: Vector2) -> void:
 	var can: bool = main.rp >= main.reroll_cost
 	draw_rect(rr, Color(1, 1, 1, 0.18 if (can and rr.has_point(mouse)) else 0.06))
 	draw_rect(rr, FG if can else DIM, false, 1.5)
-	txt(Vector2(rr.get_center().x, rr.position.y + 26), "REROLL  %s RP  [R]" % commas(main.reroll_cost), FG if can else DIM, 15, 1, font_b)
+	txt(Vector2(rr.get_center().x, rr.position.y + 26), ("REROLL  %s RP  (X)" if main.pad_active else "REROLL  %s RP  [R]") % commas(main.reroll_cost), FG if can else DIM, 15, 1, font_b)
 	buttons.append([rr, "reroll"])
 	if not main.perks_taken.is_empty():
 		var names: Array = []
@@ -2136,15 +2212,16 @@ func _pick_screen(sz: Vector2, vehicles: bool) -> void:
 	var back := Rect2(Vector2(x0, by), Vector2(180, 44))
 	draw_rect(back, Color(1, 1, 1, 0.14 if back.has_point(mouse) else 0.05))
 	draw_rect(back, DIM, false, 1.0)
-	ui_txt(Vector2(back.get_center().x, by + 29), "BACK  [ESC]", FG, 15, 1, true)
+	var pad: bool = main.pad_active
+	ui_txt(Vector2(back.get_center().x, by + 29), "BACK  (B)" if pad else "BACK  [ESC]", FG, 15, 1, true)
 	buttons.append([back, "pick:back"])
 	var go := Rect2(Vector2(x0 + w - 420.0, by), Vector2(420, 44))
 	draw_rect(go, Color(ACCENT, 0.3 if go.has_point(mouse) else 0.16))
 	draw_rect(go, ACCENT, false, 2.0)
 	var cur: Dictionary = list[sel]
-	ui_txt(Vector2(go.get_center().x, by + 29), "%s %s  [ENTER]" % ["FLY THE" if vehicles else "FIGHT AS A", String(cur["name"])], FG, 16, 1, true)
+	ui_txt(Vector2(go.get_center().x, by + 29), "%s %s  %s" % ["FLY THE" if vehicles else "FIGHT AS A", String(cur["name"]), "(A)" if pad else "[ENTER]"], FG, 16, 1, true)
 	buttons.append([go, "pick:go"])
-	ui_txt(Vector2(sz.x * 0.5, by + 29), "A / D  OR CLICK TO CHOOSE", Color(FG, 0.4), 12, 1)
+	ui_txt(Vector2(sz.x * 0.5, by + 29), "D-PAD  OR  LB / RB  TO CHOOSE" if pad else "A / D  OR CLICK TO CHOOSE", Color(FG, 0.4), 12, 1)
 
 
 ## Front-end text: the clean sans with a soft drop shadow instead of the HUD's heavy outline.
@@ -2230,7 +2307,7 @@ func _title(sz: Vector2, c: Vector2) -> void:
 
 	# the menu
 	var my := ly + 160.0
-	for it in [["DEPLOY", "menu:deploy", "ENTER"], ["FLY CAS  //  A-10C", "menu:cas", "C"], ["SETTINGS", "menu:settings", "ESC"], ["QUIT TO DESKTOP", "menu:quit", ""]]:
+	for it in [["DEPLOY", "menu:deploy", "ENTER"], ["FLY CAS  //  A-10C", "menu:cas", "C"], ["ON FOOT  //  RANGER 6", "menu:fps", "G"], ["SETTINGS", "menu:settings", "ESC"], ["QUIT TO DESKTOP", "menu:quit", ""]]:
 		var first: bool = it[1] == "menu:deploy"
 		var r := Rect2(Vector2(lx - 20, my - (40.0 if first else 32.0)), Vector2(400, 54 if first else 46))
 		var hot := open and r.has_point(mouse)

@@ -1011,7 +1011,7 @@ func level_goal(w: Dictionary) -> int:
 
 ## Credit kills to whichever system on a ladder made them.
 func credit(w: Dictionary, k: int, support := false) -> void:
-	if k <= 0 or main.mode == "cas":
+	if k <= 0 or main.mode != "gunship":
 		return
 	var id := String(w.get("id", ""))
 	if OWNER.has(id):

@@ -16,6 +16,7 @@ const Ops = preload("res://scripts/ops.gd")
 const Missions = preload("res://scripts/missions.gd")
 const Threats = preload("res://scripts/threats.gd")
 const Cas = preload("res://scripts/cas.gd")
+const Fps = preload("res://scripts/fps.gd")
 const Campaign = preload("res://scripts/campaign.gd")
 
 const SECTORS :=["NORTH", "NORTHEAST", "EAST", "SOUTHEAST", "SOUTH", "SOUTHWEST", "WEST", "NORTHWEST"]
@@ -54,6 +55,8 @@ var event_mods: Dictionary = {}    # stat modifiers of the running event
 var event_def: Dictionary = {}
 var palette_before := -1
 var lock_note := -100.0
+var pad_active := false            # the last input came from a controller: the HUD shows its buttons
+var perk_sel := 0                  # the perk card a controller has highlighted
 
 var state := State.TITLE
 var t := 0.0
@@ -101,6 +104,10 @@ var rebinding := ""
 var fullscreen := false
 var vsync := true
 var render_scale := 1.0
+## frames a second the game is allowed to draw; 0 is no limit. Without one a fast card on a
+## 240 Hz panel draws four times the frames anyone needs and cooks the machine doing it.
+const FPS_CAPS := [30, 60, 90, 120, 144, 0]
+var fps_cap := 60
 var msaa := 2
 var horde_cap := 80000
 var weather_fx := true
@@ -126,6 +133,8 @@ var threats = null
 # "gunship": you're Spectre's sensor operator. "cas": you fly the A-10 and the AI flies Spectre (cas.gd)
 var mode := "gunship"
 var cas = null
+# "fps": you're Ranger 6, on foot in front of the wall, and the AI flies Spectre (fps.gd)
+var fps = null
 var cas_auto_fire := false
 
 
@@ -158,6 +167,25 @@ const KEY_LABELS := {
 	"declutter": "HUD DECLUTTER", "time_slower": "TIME SLOWER", "time_faster": "TIME FASTER", "fuze": "FUZE MODE",
 }
 var keys := DEFAULT_KEYS.duplicate()
+# what each action is on a controller. The chords are LB held with a face button.
+const PAD_LABELS := {
+	"throttle_up": "D-PAD UP", "throttle_down": "D-PAD DOWN", "climb": "R STICK UP", "descend": "R STICK DOWN",
+	"orbit_in": "R STICK LEFT", "orbit_out": "R STICK RIGHT", "prev_weapon": "LB", "next_weapon": "RB",
+	"reload": "X", "a10": "LB + A", "armory": "BACK", "track": "A", "orbit_here": "L3",
+	"orbit_home": "R3", "tac_map": "Y", "zoom": "B", "palette": "LB + B", "sensor": "LB + Y",
+	"declutter": "LB + BACK", "time_slower": "D-PAD LEFT", "time_faster": "D-PAD RIGHT", "fuze": "LB + X",
+}
+# the controls screen and the help: -1 follows whether a controller is plugged in, 0 keyboard, 1 controller
+var controls_pad := -1
+var lb_held := false
+var lb_used := false
+
+
+## Should the controls screen and the help show the controller layout?
+func show_pad() -> bool:
+	if controls_pad >= 0:
+		return controls_pad == 1
+	return not Input.get_connected_joypads().is_empty()
 
 # weather: effect multipliers. ir: haze distance, gain: IR contrast, tv: TV visibility,
 # sun: direct sunlight, fire: fire damage, precip: 0 none, 1 rain, 2 snow, 3 dust
@@ -381,6 +409,9 @@ func _ready() -> void:
 		_iron_begin()
 	_apply_sensor()
 	_apply_graphics()
+	# a controller that is plugged in is the default: its buttons are what the prompts show
+	pad_active = not Input.get_connected_joypads().is_empty()
+	Input.joy_connection_changed.connect(func(_device: int, connected: bool) -> void: pad_active = connected or not Input.get_connected_joypads().is_empty())
 
 	_update_aircraft(0.0)
 	# the hordes are already on the move when you arrive on station
@@ -548,6 +579,9 @@ func load_pilot() -> void:
 	vsync = bool(cf.get_value("settings", "vsync", vsync))
 	render_scale = float(cf.get_value("settings", "render_scale", render_scale))
 	msaa = int(cf.get_value("settings", "msaa", msaa))
+	fps_cap = int(cf.get_value("settings", "fps_cap", fps_cap))
+	if not fps_cap in FPS_CAPS:
+		fps_cap = 60
 	horde_cap = int(cf.get_value("settings", "horde_cap", horde_cap))
 	weather_fx = bool(cf.get_value("settings", "weather_fx", weather_fx))
 	shadows_on = bool(cf.get_value("settings", "shadows", shadows_on))
@@ -602,6 +636,7 @@ func save_pilot() -> void:
 	cf.set_value("settings", "vsync", vsync)
 	cf.set_value("settings", "render_scale", render_scale)
 	cf.set_value("settings", "msaa", msaa)
+	cf.set_value("settings", "fps_cap", fps_cap)
 	cf.set_value("settings", "horde_cap", horde_cap)
 	cf.set_value("settings", "weather_fx", weather_fx)
 	cf.set_value("settings", "shadows", shadows_on)
@@ -631,6 +666,13 @@ func _apply_graphics() -> void:
 
 ## The name of the key bound to an action, for the HUD and the tutorial.
 func key_name(action: String) -> String:
+	if pad_active and PAD_LABELS.has(action):
+		return String(PAD_LABELS[action])
+	return bound_key(action)
+
+
+## The keyboard key bound to an action, whatever is in the player's hands.
+func bound_key(action: String) -> String:
 	return OS.get_keycode_string(int(keys.get(action, KEY_NONE)))
 
 
@@ -797,6 +839,7 @@ func buy_upgrade(id: String) -> void:
 ## After every wave: three roguelite perks, pick one. They last for the rest of the sortie.
 func offer_perks(day_end := false) -> void:
 	perk_offers = Perks.roll_offers(perk_rng, day_end, int(vehicle["cards"]))
+	perk_sel = 0
 	state = State.PERK
 	sfx.stop_all_guns()
 	if not autotest:
@@ -946,7 +989,7 @@ func min_radius(v: float) -> float:
 
 
 func _flight_input(dt: float) -> void:
-	if state != State.PLAYING or autotest or mode == "cas":
+	if state != State.PLAYING or autotest or mode != "gunship":
 		return
 	if Input.is_key_pressed(keys["throttle_up"]) or Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_UP):
 		cmd_speed = minf(SPEED_MAX * stat("speed"), cmd_speed + 18.0 * dt)
@@ -1239,9 +1282,20 @@ func _unhandled_input(e: InputEvent) -> void:
 		if any_press:
 			return
 	if jb and jb.pressed:
+		pad_active = true
 		_joy_button(jb.button_index)
 		return
+	if jb and not jb.pressed and jb.button_index == JOY_BUTTON_LEFT_SHOULDER and lb_held:
+		# LB let go without a chord: it was just "previous weapon"
+		lb_held = false
+		if not lb_used and state == State.PLAYING:
+			arsenal.cycle(-1)
+		return
+	if (key and key.pressed) or (button and button.pressed):
+		pad_active = false
 	if mode == "cas" and state == State.PLAYING and _cas_input(motion, button, key):
+		return
+	if mode == "fps" and state == State.PLAYING and _fps_input(motion, button, key):
 		return
 	if motion:
 		if state == State.PLAYING and not tac_open and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -1328,6 +1382,8 @@ func _unhandled_input(e: InputEvent) -> void:
 					menu_action("set:tv")
 			elif key.keycode == KEY_C:
 				_title_click("menu:cas")
+			elif key.keycode == KEY_G:
+				_title_click("menu:fps")
 			elif key.keycode in [KEY_UP, KEY_W, KEY_LEFT, KEY_A]:
 				set_ao(String(WorldBuilder.AOS[posmod(idx - 1, WorldBuilder.AOS.size())]["id"]))
 			elif key.keycode in [KEY_DOWN, KEY_S, KEY_RIGHT, KEY_D]:
@@ -1425,6 +1481,52 @@ func _cas_input(motion: InputEventMouseMotion, button: InputEventMouseButton, ke
 				# nothing to do in the cockpit: no armory, no gun runs to call, no sensor to slew
 				return true
 		if key.keycode == KEY_SPACE:
+			return true
+	return false
+
+
+## On foot: the mouse looks, the wheel and the number keys change weapon, R reloads. Moving,
+## jumping, firing and aiming are read every frame in fps.gd. Returns true if it took the event.
+func _fps_input(motion: InputEventMouseMotion, button: InputEventMouseButton, key: InputEventKey) -> bool:
+	if tac_open:
+		return false
+	if motion:
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			fps.on_look(motion.relative)
+		return true
+	if button and button.pressed:
+		match button.button_index:
+			MOUSE_BUTTON_WHEEL_UP:
+				fps.cycle(-1)
+				return true
+			MOUSE_BUTTON_WHEEL_DOWN:
+				fps.cycle(1)
+				return true
+			MOUSE_BUTTON_LEFT:
+				if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				return true
+			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
+				return true
+		return false
+	if key and key.pressed and not key.echo:
+		if key.keycode >= KEY_1 and key.keycode <= KEY_5:
+			fps.select(key.keycode - KEY_1)
+			return true
+		match _key_action(key.keycode):
+			"prev_weapon":
+				fps.cycle(-1)
+				return true
+			"next_weapon":
+				fps.cycle(1)
+				return true
+			"reload":
+				fps.reload()
+				return true
+			"armory", "a10", "track", "orbit_here", "orbit_home", "zoom", "time_slower", "time_faster", "fuze":
+				# none of that is yours on the ground
+				return true
+		if key.keycode in [KEY_SPACE, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS, KEY_EQUAL, KEY_F9]:
 			return true
 	return false
 
@@ -1571,12 +1673,22 @@ func _stick(ax: JoyAxis, ay: JoyAxis) -> Vector2:
 
 func _joy_button(b: JoyButton) -> void:
 	var playing := state == State.PLAYING and not tac_open
+	if playing and lb_held and mode == "gunship" and b in [JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_X, JOY_BUTTON_Y, JOY_BUTTON_BACK]:
+		# LB held: the face buttons are the second row of actions
+		lb_used = true
+		_do_action({JOY_BUTTON_A: "a10", JOY_BUTTON_B: "palette", JOY_BUTTON_X: "fuze", JOY_BUTTON_Y: "sensor", JOY_BUTTON_BACK: "declutter"}[b])
+		return
 	match b:
 		JOY_BUTTON_A:
 			if playing:
 				toggle_track()
 			elif state == State.TITLE and menu_panel == "" and hud.hit_test(get_viewport().get_mouse_position()) == "":
 				open_vehicle_select()
+			elif state in [State.VEHICLE, State.DIFFICULTY] and hud.hit_test(get_viewport().get_mouse_position()) == "":
+				# nothing under the pointer: A takes the highlighted card
+				_pick_confirm()
+			elif state == State.PERK and hud.hit_test(get_viewport().get_mouse_position()) == "":
+				take_perk(perk_sel)
 			else:
 				_menu_click(get_viewport().get_mouse_position())
 		JOY_BUTTON_B:
@@ -1587,16 +1699,32 @@ func _joy_button(b: JoyButton) -> void:
 		JOY_BUTTON_X:
 			if playing:
 				_do_action("reload")
+			elif state == State.PERK:
+				reroll_perks()
+			elif state == State.ARMORY:
+				buy_restock_all()
 		JOY_BUTTON_Y:
 			if state == State.PLAYING:
 				_set_tac(not tac_open)
 		JOY_BUTTON_LEFT_SHOULDER:
-			if state == State.ARMORY or state == State.LOADOUT:
+			if state == State.VEHICLE or state == State.DIFFICULTY:
+				_pick_step(-1)
+			elif state == State.PERK:
+				_perk_step(-1)
+			elif state == State.ARMORY or state == State.LOADOUT:
 				armory_tab = posmod(armory_tab - 1, arsenal.CATS.size() + 2)
+			elif state == State.PLAYING and mode == "gunship":
+				# held, it turns the face buttons into chords; tapped, it is "previous weapon" on release
+				lb_held = true
+				lb_used = false
 			else:
 				arsenal.cycle(-1)
 		JOY_BUTTON_RIGHT_SHOULDER:
-			if state == State.ARMORY or state == State.LOADOUT:
+			if state == State.VEHICLE or state == State.DIFFICULTY:
+				_pick_step(1)
+			elif state == State.PERK:
+				_perk_step(1)
+			elif state == State.ARMORY or state == State.LOADOUT:
 				armory_tab = posmod(armory_tab + 1, arsenal.CATS.size() + 2)
 			else:
 				arsenal.cycle(1)
@@ -1615,6 +1743,8 @@ func _joy_button(b: JoyButton) -> void:
 					open_vehicle_select()
 				State.VEHICLE, State.DIFFICULTY:
 					menu_action("pick:go")
+				State.PERK:
+					take_perk(perk_sel)
 				State.LOADOUT:
 					menu_action("launch")
 				State.ARMORY:
@@ -1630,6 +1760,10 @@ func _joy_button(b: JoyButton) -> void:
 		JOY_BUTTON_DPAD_LEFT:
 			if state == State.VEHICLE or state == State.DIFFICULTY:
 				_pick_step(-1)
+			elif state == State.PERK:
+				_perk_step(-1)
+			elif state == State.ARMORY or state == State.LOADOUT:
+				armory_tab = posmod(armory_tab - 1, arsenal.CATS.size() + 2)
 			elif state == State.TITLE:
 				set_ao(String(WorldBuilder.AOS[posmod(ao_index() - 1, WorldBuilder.AOS.size())]["id"]))
 			elif playing:
@@ -1637,6 +1771,10 @@ func _joy_button(b: JoyButton) -> void:
 		JOY_BUTTON_DPAD_RIGHT:
 			if state == State.VEHICLE or state == State.DIFFICULTY:
 				_pick_step(1)
+			elif state == State.PERK:
+				_perk_step(1)
+			elif state == State.ARMORY or state == State.LOADOUT:
+				armory_tab = posmod(armory_tab + 1, arsenal.CATS.size() + 2)
 			elif state == State.TITLE:
 				set_ao(String(WorldBuilder.AOS[posmod(ao_index() + 1, WorldBuilder.AOS.size())]["id"]))
 			elif playing:
@@ -1655,6 +1793,8 @@ func _joy_poll(delta: float) -> void:
 	if Input.get_connected_joypads().is_empty():
 		return
 	var ls := _stick(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y)
+	if ls != Vector2.ZERO:
+		pad_active = true
 	if state == State.PLAYING and not tac_open:
 		if ls != Vector2.ZERO:
 			_slew(ls * ls.length() * 900.0 * delta)
@@ -1751,6 +1891,22 @@ func _start_cas() -> void:
 	save_pilot()
 
 
+## FPS mode: on foot in front of the wall as Ranger 6, with the AI flying Spectre 2-1 overhead.
+func _start_fps() -> void:
+	mode = "fps"
+	fps = Fps.new()
+	fps.main = self
+	add_child(fps)
+	fps.begin()
+	state = State.PLAYING
+	if not autotest:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	intermission = 10.0
+	radio("SPECTRE 2-1", "Ranger six, Spectre two-one, overhead %s. I'll work the big crowds out on the approaches. What gets past me is yours." % String(world["name"]), true)
+	radio("TOC", "Ranger six, they walk for the wall, not for you: keep out of arm's reach. Ammunition is in the crate behind you. Paint a spot with the designator and Spectre will put a one-oh-five on it.")
+	save_pilot()
+
+
 func _start_game() -> void:
 	state = State.PLAYING
 	if not autotest:
@@ -1774,6 +1930,13 @@ func open_vehicle_select() -> void:
 		state = State.DIFFICULTY
 		return
 	state = State.VEHICLE
+
+
+func _perk_step(step: int) -> void:
+	if perk_offers.is_empty():
+		return
+	perk_sel = posmod(perk_sel + step, perk_offers.size())
+	sfx.play("switch", -10.0, 1.3)
 
 
 func _pick_step(step: int) -> void:
@@ -1928,6 +2091,11 @@ func _title_click(pick: String) -> void:
 			_start_game()
 		else:
 			_start_cas()
+	elif pick == "menu:fps":
+		if iron:
+			_start_game()
+		else:
+			_start_fps()
 	else:
 		menu_action(pick)
 
@@ -1978,7 +2146,11 @@ func menu_action(act: String) -> void:
 		sfx.play("switch", -10.0, 1.3)
 	elif act.begins_with("bind:"):
 		var what := act.substr(5)
-		if what == "reset":
+		if what == "view":
+			controls_pad = 0 if show_pad() else 1
+			rebinding = ""
+			sfx.play("switch", -8.0, 1.2)
+		elif what == "reset":
 			keys = DEFAULT_KEYS.duplicate()
 			save_pilot()
 			sfx.play("switch", -6.0, 0.8)
@@ -1997,6 +2169,10 @@ func menu_action(act: String) -> void:
 				render_scale = minf(1.0, snappedf(render_scale + 0.1, 0.05))
 			"msaa":
 				msaa = 0 if msaa == 4 else (2 if msaa == 0 else 4)
+			"fps-":
+				fps_cap = FPS_CAPS[maxi(FPS_CAPS.find(fps_cap) - 1, 0)]
+			"fps+":
+				fps_cap = FPS_CAPS[mini(FPS_CAPS.find(fps_cap) + 1, FPS_CAPS.size() - 1)]
 			"cap-":
 				horde_cap = 30000 if horde_cap <= 50000 else 50000
 			"cap+":
@@ -2607,7 +2783,7 @@ func weather_name() -> String:
 
 # ---------------------------------------------------------------- first-sortie tutorial
 func _tutorial(delta: float) -> void:
-	if not tutorial_on or autotest or mode == "cas":
+	if not tutorial_on or autotest or mode != "gunship":
 		return
 	if tut_cur != tut_step:
 		tut_cur = tut_step
@@ -3058,9 +3234,11 @@ func _wave_cleared() -> void:
 	# the next wave's twist is decided now, so the prep can be spent getting ready for it
 	next_event = "" if bool(world.get("torment", false)) else Campaign.roll_event(wave + 1, difficulty)
 	save_pilot()
-	if mode == "cas":
-		# no perk screen in the cockpit: a breather, then the next wave
-		intermission = 12.0
+	if mode != "gunship":
+		# no perk screen in the cockpit or on the ground: a breather, then the next wave
+		intermission = 12.0 if mode == "cas" else 20.0
+		if mode == "fps":
+			fps.resupply()
 		return
 	offer_perks(day_end)
 
@@ -3286,13 +3464,15 @@ func on_impact(pos: Vector3, w: Dictionary, k: int, from_a10: bool) -> void:
 		missions.on_impact(pos, w, k)
 		if mode == "cas":
 			cas.on_player_impact(pos, k)
+	if mode == "fps":
+		fps.on_blast(pos, w, from_a10)
 	if k > 0:
 		arsenal.credit(w, k, from_a10)
 		var gun: bool = w["kind"] in ["rotary", "auto"] or w["id"] == "skeet"
 		add_kills(k, pos, k >= 5 or not gun)
 		# support assets share the flag; only the Hog's own 30 mm counts as a gun-run kill
 		var hawg: bool = from_a10 and w["id"] == "gau8"
-		if k >= (20 if mode == "cas" and from_a10 else 8):
+		if k >= (20 if mode != "gunship" and from_a10 else 8):
 			var who := "HAWG 1-1" if hawg else String(w.get("short", String(w["id"]).to_upper()))
 			_feed("%s  +%d  @ %.1f KM" % [who, k, Vector2(pos.x, pos.z).length() / 1000.0])
 		if hawg:
@@ -3324,7 +3504,7 @@ func on_impact(pos: Vector3, w: Dictionary, k: int, from_a10: bool) -> void:
 		scorch(pos, float(w["r_frag"]) * 0.75, clampf(0.3 + float(w["r_frag"]) / 120.0, 0.3, 0.95))
 		blast_light(pos, clampf(float(w["r_frag"]) / 14.0, 0.7, 6.0), clampf(0.3 + float(w["r_frag"]) / 60.0, 0.35, 1.8))
 	# a blast in the sensor's view jolts the picture: the turret rings and the zoom punches in
-	if float(w["r_frag"]) >= 12.0 and mode != "cas" and cam.is_position_in_frustum(pos):
+	if float(w["r_frag"]) >= 12.0 and mode == "gunship" and cam.is_position_in_frustum(pos):
 		var near := clampf(1.0 - cam.unproject_position(pos).distance_to(get_viewport().get_visible_rect().size * 0.5) / (get_viewport().get_visible_rect().size.y * 0.8), 0.2, 1.0)
 		kick(clampf(float(w["r_frag"]) / 500.0, 0.02, 0.16) * (fov / 9.0) * near)
 		punch = maxf(punch, clampf(float(w["r_frag"]) / 90.0, 0.12, 1.0) * near)
@@ -3405,7 +3585,22 @@ func _update_radio(dt: float) -> void:
 
 
 # ---------------------------------------------------------------- frame
+## Hold the frame rate to what the moment needs: the player's limit while flying, no more than
+## 60 on a menu or the pause screen, and a trickle when the window is in the background.
+func _pace() -> void:
+	if autotest:
+		return
+	var cap := fps_cap
+	if not get_window().has_focus():
+		cap = 15
+	elif state != State.PLAYING and (cap == 0 or cap > 60):
+		cap = 60
+	if Engine.max_fps != cap:
+		Engine.max_fps = cap
+
+
 func _process(delta: float) -> void:
+	_pace()
 	real_t += delta
 	zoom_snd_cd -= delta
 	praise_cd -= delta
@@ -3508,6 +3703,16 @@ func _process(delta: float) -> void:
 		_update_aim()
 		orbit_vis.clear()
 		los_masked = false
+	elif mode == "fps":
+		# you're on the ground with a rifle; the gunship's weapons are the AI's
+		if autotest:
+			_autotest_trigger()
+		if state == State.PLAYING:
+			fps.update(dt)
+		fps.update_camera(cam, delta)
+		_update_aim()
+		orbit_vis.clear()
+		los_masked = false
 	else:
 		_update_camera(delta)
 		_update_aim()
@@ -3578,8 +3783,8 @@ func _update_sensor_fx(delta: float) -> void:
 		lag = lag.normalized() * 0.05
 	smear_uv = smear_uv.lerp(lag, 0.6)
 	# from the A-10's cockpit it's your own eyes (or the HUD's FLIR): much less of the camera's character
-	post_mat.set_shader_parameter("smear", smear_uv * (0.25 if mode == "cas" else 1.0))
-	post_mat.set_shader_parameter("sensor_k", 0.25 if mode == "cas" else 1.0)
+	post_mat.set_shader_parameter("smear", smear_uv * (1.0 if mode == "gunship" else 0.25))
+	post_mat.set_shader_parameter("sensor_k", 1.0 if mode == "gunship" else 0.25)
 	# heat shimmer: fires burning down, the refuge if it's burning, and fresh blasts
 	var srcs: Array = []
 	for z in arsenal.zones:
@@ -3769,6 +3974,8 @@ var aq_mark := 0.0
 func _autotest_setup() -> void:
 	if "--cas" in OS.get_cmdline_user_args() or "--cas-land" in OS.get_cmdline_user_args():
 		_start_cas()
+	elif "--fps" in OS.get_cmdline_user_args() or "--fps-guns" in OS.get_cmdline_user_args():
+		_start_fps()
 	else:
 		_start_game()
 	rp = 999999
@@ -3906,15 +4113,18 @@ func _autotest_setup() -> void:
 		# the whole gameplay loop from a fresh career: aircraft, difficulty, loadout, a wave with the
 		# armory locked, the perk, the prep and its forecast, a boss wave, then every event in turn
 		aq = [["fresh"], ["screen", State.VEHICLE], ["wait", 0.4], ["shot", "loop_01_vehicle"],
-			["pick", 2], ["wait", 0.3], ["shot", "loop_02_vehicle_b52"], ["act", "pick:go"], ["say"], ["wait", 0.3], ["shot", "loop_03_difficulty"],
+			["joy", JOY_BUTTON_DPAD_RIGHT], ["joy", JOY_BUTTON_RIGHT_SHOULDER], ["wait", 0.3], ["shot", "loop_02_vehicle_b52"], ["joy", JOY_BUTTON_START], ["say"], ["wait", 0.3], ["shot", "loop_03_difficulty"],
 			["pick", 2], ["act", "pick:go"], ["wait", 0.3], ["shot", "loop_04_loadout"], ["say"], ["act", "launch"], ["wait", 5.0], ["say"], ["shot", "loop_05_wave1"],
 			["do", "armory"], ["wait", 0.5], ["shot", "loop_06_locked"],
-			["wipe"], ["wait", 0.6], ["shot", "loop_07_perks"], ["take", 0], ["wait", 0.5], ["say"], ["shot", "loop_08_prep_armory"],
-			["act", "deploy"], ["wait", 0.5], ["shot", "loop_09_prep_flying"], ["do", "armory"], ["wait", 0.3], ["say"], ["act", "start_wave"], ["wait", 4.0], ["say"], ["shot", "loop_10_wave2"],
+			["wipe"], ["wait", 0.6], ["joy", JOY_BUTTON_DPAD_RIGHT], ["wait", 0.3], ["shot", "loop_07_perks"], ["joy", JOY_BUTTON_START], ["wait", 0.5], ["say"], ["joy", JOY_BUTTON_RIGHT_SHOULDER], ["wait", 0.3], ["shot", "loop_08_prep_armory"],
+			["joy", JOY_BUTTON_B], ["wait", 0.5], ["shot", "loop_09_prep_flying"], ["joy", JOY_BUTTON_BACK], ["wait", 0.3], ["say"], ["joy", JOY_BUTTON_START], ["wait", 4.0], ["say"], ["shot", "loop_10_wave2"],
 			["wipe"], ["wait", 0.6], ["take", 0], ["wait", 0.5], ["shot", "loop_11_prep_boss_next"], ["act", "start_wave"], ["wait", 4.0], ["say"], ["shot", "loop_12_boss_wave"]]
 		for e in Campaign.EVENTS:
 			aq.append_array([["endevent"], ["event", String(e["id"])], ["wait", 0.25], ["say"]])
-		aq.append_array([["shot", "loop_13_events"], ["endevent"], ["quit"]])
+		aq.append_array([["shot", "loop_13_events"], ["endevent"],
+			["set", "settings_tab", 2], ["set", "menu_panel", "settings"], ["screen", State.PAUSED], ["wait", 0.3], ["shot", "loop_16_gfx"],
+			["set", "controls_pad", 1], ["set", "settings_tab", 3], ["set", "menu_panel", "settings"], ["screen", State.PAUSED], ["wait", 0.3], ["shot", "loop_14_pad_controls"],
+			["set", "menu_panel", ""], ["set", "help_open", true], ["wait", 0.3], ["shot", "loop_15_pad_help"], ["quit"]])
 	elif "--look" in OS.get_cmdline_user_args():
 		# the picture itself: both sensors wide, mid and close, at noon, with the sun low, and at night
 		var P := Vector3(300, 0, 0)
@@ -3939,6 +4149,24 @@ func _autotest_setup() -> void:
 			["cas_rtb"], ["wait", 20.0], ["shot", "cas_approach"], ["wait", 30.0], ["shot", "cas_landed"], ["wait", 20.0], ["shot", "cas_rearm"],
 			["cas_takeoff"], ["wait", 25.0], ["shot", "cas_airborne"],
 			["cas_dive"], ["wait", 12.0], ["shot", "cas_crash"], ["quit"]]
+	elif "--fps-guns" in OS.get_cmdline_user_args():
+		# every weapon model: side on, three-quarter, at the hip and down the sights
+		aq = [["wait", 1.0]]
+		for k in 5:
+			aq.append_array([["fps_sel", k], ["set_fps", "inspect", 0.0], ["wait", 0.5], ["shot", "gun%d_side" % k], ["set_fps", "inspect", 0.7], ["wait", 0.2], ["shot", "gun%d_34" % k],
+				["set_fps", "inspect", -1.0], ["wait", 0.3], ["shot", "gun%d_hip" % k], ["set_fps", "auto_ads", true], ["wait", 0.5], ["shot", "gun%d_ads" % k], ["set_fps", "auto_ads", false]])
+		aq.append(["quit"])
+	elif "--fps" in OS.get_cmdline_user_args():
+		# on foot: every weapon into a crowd walking at us, the designator, a walk back to the crate, the map, and a mauling
+		aq = [["wait", 1.5], ["shot", "fps_start"], ["fps_crowd", 400, 30.0, 110.0], ["wait", 1.0],
+			["fps_look", 60.0, 1.0], ["fps_fire", true], ["wait", 2.5], ["shot", "fps_m4"], ["fps_fire", false],
+			["fps_sel", 1], ["wait", 0.5], ["fps_fire", true], ["wait", 3.0], ["shot", "fps_saw"], ["fps_fire", false],
+			["fps_sel", 2], ["wait", 0.5], ["fps_look", 25.0, 1.0], ["fps_fire", true], ["wait", 0.1], ["fps_fire", false], ["wait", 0.2], ["shot", "fps_shotgun"],
+			["fps_sel", 3], ["wait", 0.5], ["fps_look", 70.0, 4.0], ["fps_fire", true], ["wait", 0.1], ["fps_fire", false], ["wait", 2.2], ["shot", "fps_m320"],
+			["fps_sel", 4], ["wait", 0.5], ["fps_look", 260.0, 0.0], ["wait", 0.2], ["fps_fire", true], ["wait", 4.0], ["fps_fire", false], ["wait", 3.0], ["shot", "fps_laser"],
+			["fps_sel", 0], ["fps_walk", Vector2(0.4, -1.0)], ["wait", 1.5], ["shot", "fps_walk"], ["fps_walk", Vector2.ZERO],
+			["fps_say"], ["tac"], ["wait", 0.5], ["shot", "fps_map"], ["tac"],
+			["fps_crowd", 60, 0.5, 6.0], ["wait", 2.0], ["shot", "fps_mauled"], ["fps_say"], ["quit"]]
 	elif "--cas-land" in OS.get_cmdline_user_args():
 		# just the FARP: a long final, the landing, hot pits, and away again
 		aq = [["cas_rtb"], ["wait", 4.0], ["shot", "land_final"], ["wait", 20.0], ["shot", "land_short"], ["wait", 26.0], ["shot", "land_down"],
@@ -4248,6 +4476,29 @@ func _autotest_trigger() -> bool:
 				cas.look_pitch = clampf(atan2(to.y, Vector2(to.x, to.z).length()), -1.2, 1.2)
 			"cas_sel":
 				cas.select(int(a[1]))
+			"fps_look":
+				# look out along the approach at a point this far away and this high
+				var out := Vector3(fps.pos.x, 0.0, fps.pos.z).normalized()
+				var to: Vector3 = out * float(a[1]) + Vector3.UP * (float(a[2]) - 1.68)
+				fps.yaw = atan2(-to.x, -to.z)
+				fps.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+			"fps_sel":
+				fps.select(int(a[1]))
+			"set_fps":
+				fps.set(String(a[1]), a[2])
+			"fps_fire":
+				cas_auto_fire = bool(a[1])
+			"fps_walk":
+				fps.auto_move = a[1]
+			"fps_crowd":
+				# [n, nearest, furthest]: a crowd out in front of us, walking in
+				var out2 := Vector3(fps.pos.x, 0.0, fps.pos.z).normalized()
+				var side := Vector3(-out2.z, 0.0, out2.x)
+				for k in int(a[1]):
+					var sp: Vector3 = fps.pos + out2 * randf_range(float(a[2]), float(a[3])) + side * randf_range(-1.0, 1.0) * minf(float(a[3]) * 0.3, 14.0)
+					horde.spawn(sp.x, sp.z, randf_range(0.9, 1.5), 2 if randf() < 0.05 else 0, randf_range(arrive.x, arrive.y))
+			"fps_say":
+				print("FPS hp=%.0f kills=%d heads=%d pos=%s ammo=%s" % [fps.hp, fps.kills, fps.headshots, str(fps.pos), str(fps.weapons.map(func(w): return [w["ammo"], w["reserve"]]))])
 			"cas_fire":
 				cas_auto_fire = bool(a[1])
 			"cas_lock":
@@ -4306,6 +4557,12 @@ func _autotest_trigger() -> bool:
 				menu_action(String(a[1]))
 			"do":
 				_do_action(String(a[1]))
+			"joy":
+				# a controller button, as the pad would send it
+				pad_active = true
+				_joy_button(a[1])
+			"set":
+				set(String(a[1]), a[2])
 			"endevent":
 				if wave_event != "":
 					_end_event()

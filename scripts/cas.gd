@@ -87,6 +87,9 @@ var ai_acc105 := 2.0
 var ai_acc25 := 0.0
 var ai_burst := 0
 var masked_spots: Array = []
+# someone of ours on the ground: Spectre won't put a round within avoid_r of them
+var avoid := Vector3.INF
+var avoid_r := 30.0
 
 # taskings from Spectre
 var task: Dictionary = {}
@@ -108,10 +111,7 @@ func begin() -> void:
 	node.mesh = MeshKit.a10()
 	node.material_override = main.arsenal.mat_world
 	add_child(node)
-	gunship = MeshInstance3D.new()
-	gunship.mesh = main.arsenal.gunship_mesh
-	gunship.material_override = main.arsenal.mat_world
-	add_child(gunship)
+	begin_ai()
 	weapons = [
 		{"id": "gun", "name": "GAU-8/A AVENGER", "short": "GUN", "ammo": 1150, "max": 1150,
 			"w": Arsenal._w({"id": "gau8", "name": "GAU-8/A", "short": "30MM", "kind": "rotary", "r_kill": 3.0, "r_frag": 6.0, "dmg": 6.0, "fling": 9.0,
@@ -142,6 +142,14 @@ func begin() -> void:
 	look_pitch = -0.12
 	prev_pos = pos
 	main.sfx.start_engine()
+
+
+## Just Spectre 2-1 with the AI flying it. FPS mode (fps.gd) uses this and nothing else of the A-10.
+func begin_ai() -> void:
+	gunship = MeshInstance3D.new()
+	gunship.mesh = main.arsenal.gunship_mesh
+	gunship.material_override = main.arsenal.mat_world
+	add_child(gunship)
 
 
 # ---------------------------------------------------------------- input
@@ -816,6 +824,8 @@ func _ai_target(gp: Vector3, near_only := false) -> Vector3:
 
 
 func _ai_shot(gp: Vector3, target: Vector3, gun: Dictionary, disp: float) -> void:
+	if avoid != Vector3.INF and Vector2(target.x - avoid.x, target.z - avoid.z).length() < avoid_r:
+		return
 	var muzzle := gp + Vector3.DOWN * 3.0
 	var dist := muzzle.distance_to(target)
 	var aim := target + Vector3(randfn(0.0, disp * dist), 0.0, randfn(0.0, disp * dist))
