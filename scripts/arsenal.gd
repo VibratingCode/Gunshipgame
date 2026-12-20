@@ -117,21 +117,21 @@ const TIER_RP :=[0, 1500, 4000, 9000, 16000, 26000, 40000, 60000]
 const LADDERS := [
 	# GUNS
 	[["m2", 0], ["gau19", 0], ["m134", 400], ["mk19", 650], ["m197", 900], ["gau12", 1600], ["vulcan", 2600], ["gau8", 4200],
-		["gsh630", 6500], ["metal", 7800], ["smart", 9000], ["ricochet", 12000], ["scatter", 16000], ["ripsaw", 21000], ["flame", 24000],
+		["gsh630", 6500], ["metal", 7800], ["smart", 9000], ["ricochet", 12000], ["scatter", 16000], ["ripsaw", 21000], ["flame", 24000], ["cryo", 25500],
 		["lasermg", 27000], ["thumper", 30500], ["tesla", 34000], ["auric", 42000], ["chrono", 52000], ["graviton", 64000], ["godgun", 80000],
 		["atomic", 100000]],
 	# CANNONS
-	[["bofors", 500], ["ntw", 800], ["bushmaster", 1200], ["l70", 2400], ["m102", 4000], ["amos", 5200], ["pgk", 6500], ["beehive", 10000],
+	[["bofors", 500], ["ntw", 800], ["bushmaster", 1200], ["l70", 2400], ["inc40", 3200], ["m102", 4000], ["amos", 5200], ["pgk", 6500], ["beehive", 10000],
 		["wp105", 15000], ["plasma", 21000]],
 	# ROCKETS & MISSILES
 	[["hydra", 700], ["apkws", 1500], ["griffin", 2500], ["hellfire", 4000], ["jagm", 6500], ["micro", 10000], ["switchblade", 15000], ["tomahawk", 22000]],
 	# BOMBS
-	[["sdb", 1200], ["gbu12", 2000], ["stormbreaker", 3200], ["lazydog", 4500], ["napalm", 6000], ["thermite", 8000],
+	[["sdb", 1200], ["gbu12", 2000], ["stormbreaker", 3200], ["foam", 3800], ["lazydog", 4500], ["napalm", 6000], ["thermite", 8000],
 		["gator", 10500], ["cbu", 13500], ["jdam", 17500], ["daisy", 24000], ["moab", 33000]],
 	# FIRE SUPPORT
 	[["a10", 1500], ["arty", 3000], ["cas", 4800], ["apache", 7500], ["himars", 11000], ["wingman", 15000], ["tos", 20000], ["b52", 28000]],
 	# EXPERIMENTAL
-	[["ahel", 5000], ["hpm", 8000], ["rail", 11500], ["glocke", 16000], ["thor", 22000], ["sol", 30000], ["singularity", 40000]],
+	[["ahel", 5000], ["hpm", 8000], ["lrad", 9500], ["rail", 11500], ["glocke", 16000], ["thor", 22000], ["sol", 30000], ["singularity", 40000]],
 	# STRATEGIC
 	[["lrhw", 20000], ["davy", 28000], ["mop", 36000], ["constellation", 46000], ["neutron", 58000], ["nuke", 75000]],
 	# SHENANIGANS
@@ -291,6 +291,11 @@ func _ready() -> void:
 			"max": 300, "interval": 0.25, "fx": 1, "tw": 0.18, "heat": 1.4, "off": Vector3(2.4, -0.8, -2.0), "ff": 1.5,
 			"snd": "exp_med", "vol": 2.0, "snd_every": 2, "snd_fire": "bofors", "fire_pitch": 1.12, "fire_vol": -2.0, "kick": 0.25,
 			"desc": "Belt-fed 40 mm with programmable 3P proximity rounds, 240 a minute."}),
+		_w({"id": "inc40", "name": "L/70 40MM INCENDIARY", "short": "40INC", "kind": "cannon", "cat": 1, "tier": 3, "price": 3200,
+			"mv": 1000.0, "disp": 0.0011, "r_kill": 3.4, "r_frag": 8.0, "dmg": 4.0, "fling": 8.0,
+			"max": 240, "interval": 0.3, "fx": 1, "tw": 0.18, "heat": 1.6, "off": Vector3(2.4, -0.8, -2.0), "ff": 1.5,
+			"snd": "exp_med", "vol": 2.0, "snd_every": 2, "snd_fire": "bofors", "fire_pitch": 1.0, "fire_vol": -2.0, "kick": 0.25,
+			"desc": "The same 40 mm with zirconium incendiary shells. Every burst leaves a fire: walk it across a road and nothing gets over."}),
 		_w({"id": "pgk", "name": "M102 105MM + PGK", "short": "105PG", "kind": "cannon", "cat": 1, "tier": 4, "price": 5200,
 			"mv": 494.0, "disp": 0.00004, "r_kill": 15.0, "r_frag": 34.0, "dmg": 34.0, "fling": 24.0,
 			"max": 60, "interval": 2.8, "fx": 2, "tw": 0.45, "heat": 1.6, "streak": 0.04, "off": Vector3(2.6, -0.5, -9.0),
@@ -362,6 +367,11 @@ func _ready() -> void:
 			"r_kill": 20.0, "r_frag": 45.0, "dmg": 45.0, "fling": 26.0,
 			"max": 4, "interval": 1.5, "fx": 4, "ff": 15.0, "snd": "exp_large", "vol": 12.0,
 			"desc": "500 lb laser-guided bomb. The workhorse."}),
+		_w({"id": "foam", "name": "BLU-119 STICKY FOAM", "short": "FOAM", "kind": "bomb", "cat": 3, "tier": 3, "price": 3800,
+			"tof_base": 3.0, "tof_speed": 230.0, "mv": 230.0, "len": 2.6,
+			"r_kill": 5.0, "r_frag": 12.0, "dmg": 8.0, "fling": 3.0, "foam_r": 60.0,
+			"max": 4, "interval": 2.0, "fx": 4, "ff": 2.0, "snd": "exp_med", "vol": 6.0,
+			"desc": "A riot-control agent by the tonne. It hardly kills, but everything within 60 m is glued to a fifth of its pace."}),
 		_w({"id": "stormbreaker", "name": "GBU-53/B STORMBREAKER", "short": "SDB-II", "kind": "bomb", "cat": 3, "tier": 5, "price": 9500,
 			"tof_base": 3.0, "tof_speed": 220.0, "mv": 220.0, "len": 1.8, "track": true,
 			"r_kill": 18.0, "r_frag": 40.0, "dmg": 40.0, "fling": 24.0,
@@ -370,7 +380,7 @@ func _ready() -> void:
 		# ---------------------------------------------------------------- FIRE SUPPORT
 		_w({"id": "a10", "name": "A-10C HAWG GUN RUN", "short": "HAWG", "kind": "a10", "cat": 4, "tier": 2, "price": 1800,
 			"max": 3, "interval": 45.0, "r_kill": 3.0, "r_frag": 6.0, "mv": 1200.0,
-			"desc": "Hawg 1-1 strafes the column under your crosshair. Also on G."}),
+			"desc": "Hawg 1-1 strafes the column under your crosshair. The line on the ground is where the burst will go; he follows the crowd you marked. Also on G."}),
 		_w({"id": "arty", "name": "M777 155MM FIRE MISSION", "short": "155", "kind": "arty", "cat": 4, "tier": 3, "price": 3200,
 			"max": 2, "interval": 25.0, "r_kill": 14.0, "r_frag": 32.0, "mv": 800.0,
 			"desc": "A battery 12 km away fires eighteen rounds onto your mark. Shot, over. Splash, over."}),
@@ -388,9 +398,9 @@ func _ready() -> void:
 			"desc": "Six GPS-guided rockets from 70 km away, each a 200 lb warhead, in a ring around your mark."}),
 		# ---------------------------------------------------------------- EXPERIMENTAL
 		_w({"id": "ahel", "name": "AHEL HIGH-ENERGY LASER", "short": "LASER", "kind": "laser", "cat": 5, "tier": 4, "price": 6500,
-			"r_kill": 2.6, "r_frag": 2.6, "dps": 9.0, "cap": 9.0, "recharge": 0.6, "charge": 9.0, "mv": 299792458.0,
+			"r_kill": 2.6, "r_frag": 2.6, "dps": 9.0, "cap": 9.0, "recharge": 0.6, "charge": 9.0, "mv": 299792458.0, "bubble": 8.0,
 			"max": 100, "fx": 7, "ff": 0.02, "off": Vector3(1.5, -2.0, 12.0),
-			"desc": "Airborne laser. Speed-of-light, zero spread: sweep the beam and cut through them."}),
+			"desc": "Airborne laser. Speed-of-light, zero spread: sweep the beam and cut through them. The air for 8 m round the spot burns too."}),
 		_w({"id": "rail", "name": "EM RAILGUN", "short": "RAIL", "kind": "rail", "cat": 5, "tier": 5, "price": 11000,
 			"mv": 3000.0, "disp": 0.0003, "r_kill": 2.8, "r_frag": 2.8, "dmg": 60.0, "fling": 30.0, "trench": 260.0,
 			"max": 12, "interval": 3.5, "fx": 1, "tw": 0.6, "heat": 2.5, "streak": 0.05, "off": Vector3(2.0, -1.0, 4.0),
@@ -408,6 +418,10 @@ func _ready() -> void:
 			"r_kill": 32.0, "r_frag": 32.0, "dps": 2.4, "cap": 7.0, "recharge": 0.5, "charge": 7.0, "mv": 299792458.0,
 			"max": 100, "fx": 7, "ff": 0.0, "off": Vector3(0.0, -2.0, 4.0),
 			"desc": "An invisible 30 m cone of microwaves. Hold it on a crowd and everything inside cooks."}),
+		_w({"id": "lrad", "name": "LRAD ACOUSTIC CANNON", "short": "LRAD", "kind": "laser", "cat": 5, "tier": 5, "price": 9500, "hpm": true, "push": 11.0,
+			"r_kill": 26.0, "r_frag": 26.0, "dps": 0.04, "cap": 8.0, "recharge": 0.5, "charge": 8.0, "mv": 340.0,
+			"max": 100, "fx": 7, "ff": 0.0, "off": Vector3(0.0, -2.0, 4.0),
+			"desc": "A wall of sound. It barely hurts them, but everything in the cone is driven back up the road it came down, eleven metres a second."}),
 		# ---------------------------------------------------------------- STRATEGIC
 		_w({"id": "davy", "name": "M388 DAVY CROCKETT", "short": "M388", "kind": "davy", "cat": 6, "tier": 6, "price": 18000,
 			"mv": 300.0, "disp": 0.001, "r_kill": 220.0, "r_frag": 420.0, "dmg": 200.0, "fling": 30.0,
@@ -587,6 +601,11 @@ func _ready() -> void:
 			"max": 600, "reload": 8.0, "fx": 7, "tw": 0.3, "heat": 1.9, "streak": 0.09, "shape": 3.0, "off": Vector3(2.4, -1.4, 6.0),
 			"ff": 0.6, "shot": "rocket", "shot_vol": -16.0, "shot_every": 3,
 			"desc": "Slugs of burning gel, twelve a second. Whatever they land on keeps burning."}),
+		_w({"id": "cryo", "name": "CRYO PROJECTOR", "short": "CRYO", "kind": "auto", "cat": 0,
+			"rate": 14.0, "mv": 320.0, "disp": 0.003, "r_kill": 1.4, "r_frag": 3.5, "dmg": 0.6, "fling": 0.5,
+			"max": 700, "reload": 8.0, "fx": 7, "tw": 0.3, "heat": 0.5, "streak": 0.09, "shape": 3.0, "off": Vector3(2.4, -1.4, 6.0),
+			"ff": 0.4, "shot": "rocket", "shot_vol": -18.0, "shot_every": 3,
+			"desc": "Slugs of liquid nitrogen. It kills little, but whatever it splashes all but stops where it stands."}),
 		_w({"id": "thumper", "name": "THUMPER CONCUSSION CANNON", "short": "THUMP", "kind": "auto", "cat": 0,
 			"rate": 2.0, "mv": 340.0, "disp": 0.001, "r_kill": 5.0, "r_frag": 9.0, "dmg": 4.0, "fling": 16.0, "knock": 45.0,
 			"max": 120, "reload": 7.0, "fx": 15, "tw": 0.5, "heat": 1.3, "streak": 0.05, "shape": 2.0, "off": Vector3(2.4, -1.0, 4.0),
@@ -875,7 +894,7 @@ const OWNER := {"skeet": "cbu", "dart": "lazydog", "mine": "gator", "pellet": "t
 const SIG := {
 	"m2": ["API-T BELT", "Every sixth round is incendiary and leaves a small fire."],
 	"gau19": ["STEADY SPIN", "The longer the burst, the tighter the cone: two seconds in it is a third as wide."],
-	"m134": ["SUPPRESSION", "The hail knocks back whatever it does not kill."],
+	"m134": ["SUPPRESSION", "Every sixth round pins what it does not kill: survivors within 5 m drag on at half pace, and stay bunched."],
 	"m197": ["CONTROLLED BURST", "The first 15 rounds of every trigger pull are pinpoint and hit twice as hard."],
 	"gau12": ["HOT BARRELS", "Damage and blast grow with barrel heat: up to double just short of the overheat."],
 	"vulcan": ["KILL-COOLED", "Every kill bleeds heat off the barrels. Keep it in the crowd and it never stops."],
@@ -940,6 +959,10 @@ const SIG := {
 	"b52": ["ROLLING THUNDER", "Each bomb of the stick falls heavier than the last: the far end is half again as big."],
 	# experimental
 	"ahel": ["KILL-FED", "Every kill puts a little charge back. Sweep a thick crowd and it barely drains."],
+	"lrad": ["DRIVE THEM BACK", "Nothing in the cone can walk into it: the crowd is pushed back up its own road and stacks up for something heavier."],
+	"cryo": ["FLASH FREEZE", "Every slug cuts the pace of everything within 6 m to under a third, again and again, down to a crawl."],
+	"inc40": ["ZIRCONIUM", "Every shell leaves a fire burning for six seconds."],
+	"foam": ["STUCK FAST", "Everything within 60 m is slowed to a fifth of its pace, and stays bunched for the next bomb."],
 	"hpm": ["COOKS FROM INSIDE", "The longer you hold it on, the faster it kills: three times as fast after four seconds."],
 	"rail": ["PRIMED BANK", "A slug that kills thirty leaves the capacitors primed: the next shot charges in a third of the time."],
 	"glocke": ["RESONANCE", "The bell strikes faster the longer it rings: twice as fast by the end."],
@@ -1574,6 +1597,7 @@ func _update_gun(w: Dictionary, dt: float, want: bool) -> void:
 ##   disp/r/d  multipliers on dispersion, blast radius and damage
 ##   fire      [radius, dps, seconds] of fire left behind
 ##   shove     metres the survivors are knocked back
+##   pin       what the survivors' pace is cut to, where they stand
 ##   boss      damage multiplier against bosses
 ##   cool      barrel heat shed per kill
 func _gun_mod(w: Dictionary) -> Dictionary:
@@ -1586,8 +1610,10 @@ func _gun_mod(w: Dictionary) -> Dictionary:
 			return {"disp": 1.0 - 0.67 * clampf(float(w.get("held", 0.0)) / 2.0, 0.0, 1.0)}
 		"m134":
 			w["n"] = int(w.get("n", 0)) + 1
-			if int(w["n"]) % 8 == 0:
-				return {"shove": 2.5}
+			if int(w["n"]) % 6 == 0:
+				return {"pin": 0.5}
+		"cryo":
+			return {"pin": 0.3, "pin_r": 6.0, "pin_floor": 0.15, "frost": true}
 		"m197":
 			if int(w.get("burst_n", 0)) < 15:
 				w["burst_n"] = int(w.get("burst_n", 0)) + 1
@@ -1850,6 +1876,17 @@ func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuz
 		"davy":
 			_nuke(ip, w)
 			return
+		"inc40":
+			_add_fire(ip, ip, 5.5, 3.0, 6.0, "inc40")
+		"foam":
+			var fr: float = w["foam_r"]
+			var stuck: int = main.horde.pin(ip, fr, 0.2, 0.15)
+			main.fx.dome(ip, fr * 0.3, fr, 0.9, 0.5, 3)
+			for j in 16:
+				var fo := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * fr
+				main.fx.particle(false, ip + Vector3(fo.x, 1.0, fo.y), Vector3.UP * randf_range(0.5, 2.0), randf_range(4.0, 7.0), 4.0, 11.0, 0.3, 0)
+			if stuck >= 40 and not support:
+				main.radio("FCO", "Foam's down, %d stuck in it. They're not going anywhere fast." % stuck)
 		"pellet":
 			# a thermite pellet: a small burst, then a fire that burns down over time
 			_add_fire(ip, ip, 7.0, 4.0, 20.0, "thermite")
@@ -1973,6 +2010,11 @@ func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuz
 		var f: Array = mod["fire"]
 		_add_fire(ip, ip, float(f[0]), float(f[1]), float(f[2]), src)
 		main.fx.particle(true, ip + Vector3.UP, Vector3.UP * 2.0, 0.5, 1.5, 4.0, 1.5, 1, -0.02, 0.4)
+	if mod.has("pin"):
+		main.horde.pin(ip, float(mod.get("pin_r", 5.0)), float(mod["pin"]), float(mod.get("pin_floor", 0.4)))
+		if mod.has("frost") and randf() < 0.5:
+			# a puff of cold: dark on the thermal
+			main.fx.particle(false, ip + Vector3.UP * 0.8, Vector3(randf_range(-1, 1), 1.5, randf_range(-1, 1)), 1.6, 2.0, 6.0, 0.08, 0)
 	if mod.has("shove"):
 		main.horde.shove(ip, 0.0, 4.5, float(mod["shove"]))
 	if mod.has("cool") and k > 0:
@@ -2235,7 +2277,7 @@ func _update_laser(w: Dictionary, dt: float, want: bool) -> void:
 		var cook := 1.0
 		if w.has("hpm"):
 			# cooks from inside: the longer it is held on, the faster it kills
-			cook = 1.0 + minf(float(w["on_t"]) * 0.5, 2.0)
+			cook = 1.0 if w.has("push") else 1.0 + minf(float(w["on_t"]) * 0.5, 2.0)
 			# microwaves are invisible: only the ground ring where the cone lands shimmers
 			beam_node.visible = false
 			if randf() < dt * 8.0:
@@ -2250,6 +2292,26 @@ func _update_laser(w: Dictionary, dt: float, want: bool) -> void:
 			beam_pitch = 1.0
 		beam_on = true
 		var k: int = main.horde.line_blast(dst, dst, float(w["r_kill"]), float(w["dps"]) * dt * cook, 1.5)
+		if w.has("push"):
+			# driven back up the road, in steps short enough to look like a shove
+			w["push_t"] = float(w.get("push_t", 0.0)) + dt
+			if float(w["push_t"]) >= 0.15:
+				main.horde.rewind(dst, float(w["r_kill"]), float(w["push"]) * float(w["push_t"]))
+				w["push_t"] = 0.0
+		if w.has("bubble"):
+			# the air round the spot is on fire too: a bubble of heat that burns what the beam misses,
+			# and the ground it has crossed keeps burning for a few seconds
+			var br: float = w["bubble"]
+			k += main.horde.line_blast(dst, dst, br, float(w["dps"]) * 0.35 * dt, 0.0)
+			if randf() < dt * 7.0:
+				main.fx.dome(dst, br * 0.35, br, 0.4, 0.8, 3)
+			if randf() < dt * 14.0:
+				var o := Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)) * br * 0.75
+				main.fx.particle(true, dst + o + Vector3.UP * 0.6, Vector3.UP * randf_range(2.0, 5.0), 0.5, 1.2, 3.0, 1.5, 1, -0.02, 0.4)
+			w["burn_t"] = float(w.get("burn_t", 0.0)) + dt
+			if float(w["burn_t"]) > 0.35:
+				w["burn_t"] = 0.0
+				_add_fire(dst, dst, br * 0.6, 2.5, 3.5, "ahel")
 		if not w.has("hpm"):
 			# kill-fed: every kill puts a little back in the capacitors
 			w["charge"] = minf(cap, float(w["charge"]) + 0.02 * k)
@@ -3837,6 +3899,26 @@ func run_in(p: Vector3) -> Vector3:
 
 
 # ------------------------------------------------------------------ A-10 gun run
+# the burst is walked this far either side of the mark, along the run-in
+const A10_WALK := 70.0
+# the pilot picks up any crowd within this of the mark, and follows it no further than the leash
+const A10_TALLY_R := 85.0
+const A10_LEASH := 220.0
+
+
+## Where a gun run called on p would put its burst: the two ends of the strafe on the ground.
+func a10_line(p: Vector3) -> Array[Vector3]:
+	var run := run_in(p)
+	return [p - run * A10_WALK, p + run * A10_WALK]
+
+
+## Seconds until the Hog on its way in opens fire; negative once it has.
+func a10_eta() -> float:
+	if a10.is_empty():
+		return -1.0
+	return (float(a10["fire_s0"]) - float(a10["s"])) / float(a10["speed"])
+
+
 func quick_a10() -> void:
 	var w := by_id("a10")
 	if w["owned"] and is_equipped("a10") and a10.is_empty() and float(w["cd"]) <= 0.0 and int(w["ammo"]) > 0:
@@ -3870,7 +3952,7 @@ func call_a10(p: Vector3) -> void:
 	var path := make_path([hold, ip, roll_in, fire_pos, fire_end, pull, egress] as Array[Vector3])
 	var wd: PackedFloat32Array = path["wd"]
 	a10 = {
-		"t": 0.0, "s": 0.0, "speed": speed, "path": path, "pos": hold, "vel": run * speed, "target": p, "run": run, "out": out,
+		"t": 0.0, "s": 0.0, "speed": speed, "path": path, "pos": hold, "vel": run * speed, "target": p, "mark": p, "run": run, "out": out, "track_t": 0.0, "tally": 0,
 		"ip": ip, "ip_s": wd[1], "fire_s0": wd[3], "fire_s1": wd[4], "fired": 0, "acc": 0.0,
 		"node": _node(a10_mesh, mat_world, hold), "heard": false, "at_ip": false,
 	}
@@ -3901,6 +3983,25 @@ func _update_a10(dt: float) -> void:
 	var s0: float = a10["fire_s0"]
 	var s1: float = a10["fire_s1"]
 	var gun := by_id("gau8")
+	if s < s0:
+		# the pilot has eyes on: until he opens fire the mark follows the crowd it was put on, so a
+		# column that has walked on in the twenty seconds since the call still gets the burst
+		a10["track_t"] = float(a10["track_t"]) - dt
+		if float(a10["track_t"]) <= 0.0:
+			a10["track_t"] = 0.3
+			var ids: PackedInt32Array = main.horde.near_list(target, A10_TALLY_R, 400, {})
+			a10["tally"] = ids.size()
+			if ids.size() >= 6:
+				var cen := Vector2.ZERO
+				for i in ids:
+					cen += main.horde.pos_of(i)
+				cen /= float(ids.size())
+				var mark: Vector3 = a10["mark"]
+				var to := Vector3(cen.x, target.y, cen.y)
+				if to.distance_to(mark) > A10_LEASH:
+					to = mark + (to - mark).normalized() * A10_LEASH
+				target = target.lerp(to, 0.6)
+				a10["target"] = target
 	if not a10["at_ip"] and s >= float(a10["ip_s"]):
 		a10["at_ip"] = true
 		main.radio("HAWG 1-1", "IP inbound.")
@@ -3914,7 +4015,7 @@ func _update_a10(dt: float) -> void:
 		while float(a10["acc"]) >= 1.0:
 			a10["acc"] = float(a10["acc"]) - 1.0
 			var k := (s - s0) / maxf(s1 - s0, 1.0)
-			var aim := target + run * lerpf(-60.0, 60.0, k) + Vector3(randfn(0.0, 4.0), 0.0, randfn(0.0, 4.0))
+			var aim := target + run * lerpf(-A10_WALK, A10_WALK, k) + Vector3(randfn(0.0, 5.0), 0.0, randfn(0.0, 5.0))
 			var muzzle := pos + fwd * 8.0
 			var hit: Dictionary = main.raycast(muzzle, muzzle + (aim - muzzle) * 1.3)
 			if not hit.is_empty():

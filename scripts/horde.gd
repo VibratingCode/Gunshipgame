@@ -92,6 +92,22 @@ var farm_alive := 0
 const VOLATILE := 5
 const HUSK := 6
 var volatile_events: Array = []   # [time to go off, position]
+# Three more, and what one of them leaves behind:
+#   PLATED:   in riot armour. Every hit loses PLATE to the plate (never more than 80% of it), so
+#             small arms take a dozen rounds and anything heavy goes straight through.
+#   SPLITTER: swollen. Kill it and three mites come out of it at a sprint.
+#   HOWLER:   dies screaming, and everything in earshot breaks into a run.
+#   MITE:     what comes out of a splitter: half size, fast, and one hit kills it.
+# zombie.gdshader: PLATED 18, SPLITTER 20, HOWLER 22, MITE 24.
+const PLATED := 7
+const SPLITTER := 8
+const HOWLER := 9
+const MITE := 10
+const PLATE := 0.6
+const HOWL_R := 28.0
+var split_events: Array = []      # [time, position, arrive radius]
+var howl_events: Array = []       # positions, this frame
+var howls: Array = []             # positions, for whoever wants to play the sound; they clear it
 var husk_alive := 0
 
 # ---------------------------------------------------------------- bosses
@@ -228,6 +244,18 @@ func spawn(x: float, z: float, speed: float, kind: int, arrive_r: float, s_over 
 		hp = 7.0
 	elif kind == VOLATILE:
 		s = randf_range(1.12, 1.25)
+	elif kind == PLATED:
+		s = randf_range(1.15, 1.25)
+		hp = 6.0
+	elif kind == SPLITTER:
+		s = randf_range(1.25, 1.38)
+		hp = 2.5
+	elif kind == HOWLER:
+		s = randf_range(1.0, 1.1)
+		hp = 1.5
+	elif kind == MITE:
+		s = randf_range(0.5, 0.6)
+		hp = 0.4
 	if s_over > 0.0:
 		s = s_over
 		hp = hp_over
@@ -239,7 +267,7 @@ func spawn(x: float, z: float, speed: float, kind: int, arrive_r: float, s_over 
 	z_t0[i] = time
 	z_v[i] = speed
 	z_L[i] = maxf(r - arrive_r, 0.0)
-	z_seed[i] = randf_range(0.0, 0.999) + (2.0 if kind == VOLATILE else (4.0 if kind == HUSK else seed_tag))
+	z_seed[i] = randf_range(0.0, 0.999) + (2.0 if kind == VOLATILE else (4.0 if kind == HUSK else (4.0 + kind * 2.0 if kind >= PLATED and kind <= MITE else seed_tag)))
 	z_hp[i] = hp
 	z_scale[i] = s
 	z_alive[i] = 1
@@ -310,7 +338,37 @@ static func sector_of(x: float, z: float) -> int:
 
 
 # ---------------------------------------------------------------- per frame
+## Splitters that have burst and howlers that have died since last frame.
+func _update_strains() -> void:
+	var si := 0
+	while si < split_events.size():
+		var e: Array = split_events[si]
+		if time < float(e[0]):
+			si += 1
+			continue
+		split_events.remove_at(si)
+		var p: Vector2 = e[1]
+		if p.length() < 5.0:
+			continue
+		for k in 3:
+			var o := Vector2.from_angle(randf() * TAU) * randf_range(0.6, 2.2)
+			spawn(p.x + o.x, p.y + o.y, randf_range(4.0, 5.0), MITE, float(e[2]))
+		fx.particle(true, Vector3(p.x, 1.0, p.y), Vector3.UP * 2.0, 0.4, 1.5, 4.0, 1.0, 1)
+	for hp2: Vector2 in howl_events:
+		var c := Vector3(hp2.x, 0.0, hp2.y)
+		var ids := near_list(c, HOWL_R, 160, {})
+		for i in ids:
+			if z_arrived[i] == 0 and z_v[i] < 3.4 and z_type[i] != MITE:
+				var ar := clampf(sqrt(z_sx[i] * z_sx[i] + z_sz[i] * z_sz[i]) - z_L[i], 30.0, 400.0)
+				retarget(i, 0.0, 0.0, ar, minf(z_v[i] * 1.8, 3.6))
+		fx.particle(true, c + Vector3.UP * 0.4, Vector3.ZERO, 0.6, HOWL_R * 0.3, HOWL_R * 2.0, 0.9, 4)
+		if howls.size() < 8:
+			howls.append(c)
+	howl_events.clear()
+
+
 func update_sim(dt: float, wave: int) -> void:
+	_update_strains()
 	if mm.visible_instance_count != high:
 		mm.visible_instance_count = high
 	mist_budget = 40
@@ -535,6 +593,8 @@ func hurt(i: int, dmg: float, from: Vector3, fling: float) -> bool:
 		return false
 	if z_type[i] == BOSS:
 		dmg = maxf(dmg - BOSS_ARMOR, dmg * 0.15)
+	elif z_type[i] == PLATED:
+		dmg = maxf(dmg - PLATE, dmg * 0.2)
 	z_hp[i] -= dmg
 	if z_hp[i] > 0.0:
 		return false
@@ -562,6 +622,65 @@ func mauling(pos: Vector3, reach: float) -> float:
 						m += 8.0 if z_type[i] == BOSS else (2.5 if z_type[i] == 2 else 1.0)
 				i = z_next[i]
 	return m
+
+
+## Up to `cap` walkers within r of pos that aren't in `skip` (a Dictionary keyed by index).
+## Bosses and farm dummies are left out: FPS mode uses this to find who has noticed the player.
+func near_list(pos: Vector3, r: float, cap: int, skip: Dictionary) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var r2 := r * r
+	var cx0 := clampi(int((pos.x - r + GRID_HALF) / CELL), 0, GN - 1)
+	var cx1 := clampi(int((pos.x + r + GRID_HALF) / CELL), 0, GN - 1)
+	var cz0 := clampi(int((pos.z - r + GRID_HALF) / CELL), 0, GN - 1)
+	var cz1 := clampi(int((pos.z + r + GRID_HALF) / CELL), 0, GN - 1)
+	for cz in range(cz0, cz1 + 1):
+		for cx in range(cx0, cx1 + 1):
+			var i := head[cz * GN + cx]
+			while i >= 0:
+				if z_type[i] != FARM and z_type[i] != BOSS and not skip.has(i):
+					var p := pos_of(i)
+					if (p.x - pos.x) * (p.x - pos.x) + (p.y - pos.z) * (p.y - pos.z) < r2:
+						out.append(i)
+						if out.size() >= cap:
+							return out
+				i = z_next[i]
+	return out
+
+
+## Turn zombie i where it stands and send it at (tx, tz) at speed v. With stop >= 0 it halts that
+## far short of the point and counts as arrived (use that to send one back to the wall); with
+## stop < 0 it never arrives, and whoever sent it has to keep steering it.
+func retarget(i: int, tx: float, tz: float, stop: float, v: float) -> void:
+	if z_alive[i] == 0:
+		return
+	var p := pos_of(i)
+	var ex := tx - p.x
+	var ez := tz - p.y
+	var d := sqrt(ex * ex + ez * ez)
+	if d < 0.05:
+		return
+	if z_arrived[i] == 1:
+		var w := _weight(i)
+		arrived_count -= 1
+		arrived_weight = maxf(0.0, arrived_weight - w)
+		var sec := sector_of(p.x, p.y)
+		sector_w[sec] = maxf(0.0, sector_w[sec] - w)
+		z_arrived[i] = 0
+	var dx := ex / d
+	var dz := ez / d
+	# the sway is part of the walk: start the new line where the sway puts it exactly here
+	var sd := z_seed[i]
+	var lat0 := sin(sd * 6.2831853) * (1.0 + fposmod(sd * 13.7, 1.0) * 2.5)
+	z_sx[i] = p.x + dz * lat0
+	z_sz[i] = p.y - dx * lat0
+	z_dx[i] = dx
+	z_dz[i] = dz
+	z_t0[i] = time
+	z_v[i] = v
+	z_L[i] = maxf(d - stop, 0.0) if stop >= 0.0 else 100000.0
+	var s := z_scale[i]
+	mm.set_instance_transform(i, Transform3D(Basis(Vector3(-dz, 0, dx) * s, Vector3(0, s, 0), Vector3(-dx, 0, -dz) * s), Vector3(z_sx[i], 0, z_sz[i])))
+	mm.set_instance_custom_data(i, Color(z_t0[i], z_v[i], z_L[i], z_seed[i]))
 
 
 ## High-explosive effect: certain kill inside r_kill, probabilistic fragment wounds out to r_frag.
@@ -605,6 +724,8 @@ func blast(center: Vector3, r_kill: float, r_frag: float, dmg: float, fling: flo
 					var hit := dmg * f * randf_range(0.6, 1.4)
 					if z_type[i] == BOSS:
 						hit = maxf(hit - BOSS_ARMOR, hit * 0.15)
+					elif z_type[i] == PLATED:
+						hit = maxf(hit - PLATE, hit * 0.2)
 					z_hp[i] -= hit
 					if z_hp[i] <= 0.0:
 						var hd := sqrt(ex * ex + ez * ez) + 0.5
@@ -642,6 +763,9 @@ func line_blast(a: Vector3, b: Vector3, r: float, dmg: float, fling: float, prob
 					var hit := dmg * randf_range(0.8, 1.2)
 					if z_type[i] == BOSS:
 						hit = maxf(hit - BOSS_ARMOR * 0.25, hit * 0.15)
+					elif z_type[i] == PLATED:
+						# beams and fire tick many times a second: the plate takes a fifth, not a flat bite
+						hit *= 0.5
 					z_hp[i] -= hit
 					if z_hp[i] <= 0.0:
 						# a negative fling pulls bodies inward (the singularity) but still lofts them
@@ -839,6 +963,10 @@ func _kill_with(i: int, p: Vector2, vel: Vector3) -> void:
 		farm_alive -= 1
 	elif z_type[i] == HUSK:
 		husk_alive -= 1
+	elif z_type[i] == SPLITTER and split_events.size() < 300:
+		split_events.append([time + 0.2, p, clampf(sqrt(z_sx[i] * z_sx[i] + z_sz[i] * z_sz[i]) - z_L[i], 30.0, 400.0)])
+	elif z_type[i] == HOWLER and howl_events.size() < 40:
+		howl_events.append(p)
 	elif z_type[i] == VOLATILE and volatile_events.size() < 400:
 		# the gas takes a moment to catch, so a chain of them ripples through a crowd
 		volatile_events.append([time + randf_range(0.07, 0.16), Vector3(p.x, 0.0, p.y)])
@@ -902,6 +1030,10 @@ func _remove(i: int) -> void:
 func _weight(i: int) -> float:
 	if z_type[i] == 2:
 		return 4.0
+	if z_type[i] == PLATED or z_type[i] == SPLITTER:
+		return 2.0
+	if z_type[i] == MITE:
+		return 0.5
 	if z_type[i] == BOSS:
 		for b in bosses:
 			if int(b["i"]) == i:
@@ -1011,6 +1143,31 @@ func rewind(center: Vector3, r: float, back: float) -> int:
 		var rr := maxf(p.length(), 1.0)
 		var nr := minf(rr + back, GRID_HALF - 150.0)
 		_relocate(i, p.x / rr * nr, p.y / rr * nr)
+	return hit.size()
+
+
+## Suppressing fire: whatever is still on its feet within r of center is slowed to `factor` of
+## its pace (never below `floor_v`) and stays exactly where it is, on the line it was walking.
+## Nothing is moved, so a packed crowd stays packed and the ones behind close up on it.
+func pin(center: Vector3, r: float, factor: float, floor_v: float) -> int:
+	var hit := PackedInt32Array()
+	var R := r + SLACK
+	var cx0 := clampi(int((center.x - R + GRID_HALF) / CELL), 0, GN - 1)
+	var cx1 := clampi(int((center.x + R + GRID_HALF) / CELL), 0, GN - 1)
+	var cz0 := clampi(int((center.z - R + GRID_HALF) / CELL), 0, GN - 1)
+	var cz1 := clampi(int((center.z + R + GRID_HALF) / CELL), 0, GN - 1)
+	for cz in range(cz0, cz1 + 1):
+		for cx in range(cx0, cx1 + 1):
+			var i := head[cz * GN + cx]
+			while i >= 0:
+				if z_type[i] != BOSS and z_type[i] != FARM and z_arrived[i] == 0 and z_v[i] > floor_v + 0.01:
+					var p := pos_of(i)
+					if Vector2(p.x - center.x, p.y - center.z).length() < r:
+						hit.append(i)
+				i = z_next[i]
+	for i in hit:
+		var arrive_r := clampf(sqrt(z_sx[i] * z_sx[i] + z_sz[i] * z_sz[i]) - z_L[i], 30.0, 400.0)
+		retarget(i, 0.0, 0.0, arrive_r, maxf(z_v[i] * factor, floor_v))
 	return hit.size()
 
 

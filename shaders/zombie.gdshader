@@ -31,7 +31,12 @@ void vertex() {
 	float hurler = step(9.5, tag) * step(tag, 10.5);
 	float bulwark = step(11.5, tag) * step(tag, 12.5);
 	float screamer = step(13.5, tag) * step(tag, 14.5);
-	float ashmaw = step(15.5, tag);
+	float ashmaw = step(15.5, tag) * step(tag, 16.5);
+	// strains: 18 plated, 20 splitter, 22 howler, 24 mite
+	float plated = step(17.5, tag) * step(tag, 18.5);
+	float splitter = step(19.5, tag) * step(tag, 20.5);
+	float howler = step(21.5, tag) * step(tag, 22.5);
+	float mite = step(23.5, tag) * step(tag, 24.5);
 
 	float travel = max(sim_time - t0, 0.0) * spd;
 	float d = min(travel, len);
@@ -209,6 +214,21 @@ void vertex() {
 	float torso = step(1.5, part) * step(part, 2.5);
 	float legs = step(part, 1.5);
 	float arms = step(3.5, part);
+	// a splitter is one big bag of something moving; riot armour squares off the chest and shoulders
+	if (splitter > 0.5 && part > 1.5 && part < 2.5) {
+		float sq = 1.7 + 0.2 * sin(sim_time * 2.3 + seed * 30.0 + p.y * 9.0);
+		p.x *= sq;
+		p.z *= sq * 1.2;
+	}
+	if (plated > 0.5 && part > 1.5 && part < 2.5) {
+		p.x *= 1.3;
+		p.z *= 1.35;
+	}
+	// a howler's head is thrown back and swollen
+	if (howler > 0.5 && part > 2.5 && part < 3.5) {
+		p.xz *= 1.35;
+		p.y += (p.y - 1.5) * 0.3;
+	}
 	float fever = fract(seed * 7.31);
 	vheat = 0.64 + fever * 0.1 + runner * 0.1 + arrived * 0.04
 		+ headp * (0.16 + runner * 0.05 + runner * 0.06 * max(sin(phase * 0.5), 0.0))
@@ -228,6 +248,11 @@ void vertex() {
 	// a Hurler's sack is the hottest thing on it; a Screamer's head flickers; an Ashmaw is colder than the street
 	vheat += hurler * torso * (0.2 + 0.15 * sin(sim_time * 1.7 + seed * 20.0)) + screamer * headp * (0.25 + 0.2 * sin(sim_time * 9.0)) + bulwark * 0.03;
 	vheat = mix(vheat, amb - 0.08, ashmaw * 0.92);
+	// plate hides the chest: a warm head and legs with a cold slab between. A splitter's belly squirms
+	// with what is in it, a howler's head burns, and mites run hot.
+	vheat = mix(vheat, amb + 0.05, plated * torso * 0.9);
+	vheat += splitter * torso * (0.1 + 0.12 * sin(sim_time * 6.0 + VERTEX.y * 14.0 + VERTEX.x * 9.0 + seed * 20.0))
+		+ howler * headp * (0.3 + 0.12 * sin(sim_time * 7.0 + seed * 20.0)) + mite * 0.12;
 
 	// daylight colour: grey-green infected skin, filthy torn clothes; bosses a bloated mottled grey-red
 	vec3 skin = mix(vec3(0.46, 0.5, 0.4), vec3(0.6, 0.58, 0.5), fract(seed * 4.7));
@@ -250,6 +275,10 @@ void vertex() {
 	vcol = mix(vcol, vec3(0.3, 0.32, 0.36), bulwark * 0.8);
 	vcol = mix(vcol, vec3(0.8, 0.76, 0.82), screamer * 0.7);
 	vcol = mix(vcol, vec3(0.06, 0.06, 0.07), ashmaw * 0.9);
+	vcol = mix(vcol, vec3(0.1, 0.12, 0.2), plated * torso * 0.95);
+	vcol = mix(vcol, vec3(0.5, 0.3, 0.52), splitter * 0.8);
+	vcol = mix(vcol, vec3(0.85, 0.3, 0.26), howler * headp * 0.9);
+	vcol = mix(vcol, vec3(0.45, 0.12, 0.1), mite * 0.85);
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }

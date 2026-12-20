@@ -5,6 +5,10 @@ render_mode unshaded;
 
 // kind: 0 city + farmland, 1 desert, 2 port (sea to the south), 3 river, 4 arctic, 5 forest valley
 uniform int kind = 0;
+// a ring of water round a central island: x = the island's radius, y = the far shore (0 = none)
+uniform vec2 moat = vec2(0.0);
+// no water at all, whatever the kind
+uniform bool dry = false;
 
 varying vec3 wpos;
 
@@ -14,6 +18,13 @@ void vertex() {
 
 // Must agree with is_water() in world_builder.gd.
 float water_mask(vec2 p) {
+	if (moat.y > 0.0) {
+		float r = length(p) + (vnoise(p * 0.02) - 0.5) * 14.0;
+		return step(moat.x, r) * step(r, moat.y);
+	}
+	if (dry) {
+		return 0.0;
+	}
 	if (kind == 2) {
 		return step(40.0, p.y);
 	}

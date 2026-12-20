@@ -317,6 +317,9 @@ var alarm_cd := 0.0
 
 # automated smoke test: run with  -- --autotest [--stress]
 var autotest := false
+# FPS mode (fps.gd) is shelved: still in the game, but off the title screen and the AO list.
+# Launch with `-- --fps-enable` to get it back (the --fps autotests switch it on themselves).
+var fps_enabled := false
 var auto_step := 0
 var prof_horde := 0
 var prof_arsenal := 0
@@ -347,6 +350,8 @@ func _ready() -> void:
 		ao_scroll = float(Engine.get_meta("ao_scroll"))
 		Engine.remove_meta("ao_scroll")
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--fps"):
+			fps_enabled = true
 		if arg.begins_with("--ao="):
 			ao_id = arg.substr(5)
 	var wb := WorldBuilder.new()
@@ -419,7 +424,7 @@ func _ready() -> void:
 		# out on the horizon, the next tide is already gathering
 		_spawn_tide(3000, 2500.0, 2580.0)
 	else:
-		for k in 26:
+		for k in (4 if world.has("spawn_r") else 26):
 			_spawn_clump(corridors[randi() % corridors.size()], randi_range(30, 90))
 	sfx.start_engine()
 	if autotest and "--tour" in OS.get_cmdline_user_args():
@@ -1385,11 +1390,11 @@ func _unhandled_input(e: InputEvent) -> void:
 			elif key.keycode == KEY_G:
 				_title_click("menu:fps")
 			elif key.keycode in [KEY_UP, KEY_W, KEY_LEFT, KEY_A]:
-				set_ao(String(WorldBuilder.AOS[posmod(idx - 1, WorldBuilder.AOS.size())]["id"]))
+				set_ao(String(aos()[posmod(idx - 1, aos().size())]["id"]))
 			elif key.keycode in [KEY_DOWN, KEY_S, KEY_RIGHT, KEY_D]:
-				set_ao(String(WorldBuilder.AOS[posmod(idx + 1, WorldBuilder.AOS.size())]["id"]))
+				set_ao(String(aos()[posmod(idx + 1, aos().size())]["id"]))
 			elif key.keycode in [KEY_ENTER, KEY_SPACE]:
-				open_vehicle_select()
+				_title_click("menu:deploy")
 			elif key.keycode == KEY_X:
 				menu_action("set:tv")
 			elif key.keycode == KEY_ESCAPE:
@@ -1495,6 +1500,10 @@ func _fps_input(motion: InputEventMouseMotion, button: InputEventMouseButton, ke
 			fps.on_look(motion.relative)
 		return true
 	if button and button.pressed:
+		if fps.store_open:
+			if button.button_index == MOUSE_BUTTON_LEFT:
+				fps.store_click(hud.hit_test(button.position))
+			return true
 		match button.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
 				fps.cycle(-1)
@@ -1510,9 +1519,31 @@ func _fps_input(motion: InputEventMouseMotion, button: InputEventMouseButton, ke
 				return true
 		return false
 	if key and key.pressed and not key.echo:
+		if fps.store_open:
+			if key.keycode >= KEY_1 and key.keycode <= KEY_9:
+				fps.store_buy_row(key.keycode - KEY_1)
+				return true
+			if key.keycode == KEY_0:
+				fps.store_buy_row(9)
+				return true
+			if key.keycode in [KEY_ESCAPE, keys["armory"], KEY_ENTER]:
+				fps.set_store(false)
+				return true
 		if key.keycode >= KEY_1 and key.keycode <= KEY_5:
 			fps.select(key.keycode - KEY_1)
 			return true
+		match key.keycode:
+			KEY_F:
+				fps.toggle_vehicle()
+				return true
+			KEY_H:
+				fps.use_medkit()
+				return true
+			KEY_ENTER:
+				if not wave_active and intermission > 1.0:
+					intermission = 1.0
+					sfx.play("switch", -6.0)
+				return true
 		match _key_action(key.keycode):
 			"prev_weapon":
 				fps.cycle(-1)
@@ -1523,7 +1554,10 @@ func _fps_input(motion: InputEventMouseMotion, button: InputEventMouseButton, ke
 			"reload":
 				fps.reload()
 				return true
-			"armory", "a10", "track", "orbit_here", "orbit_home", "zoom", "time_slower", "time_faster", "fuze":
+			"armory":
+				fps.set_store(not fps.store_open)
+				return true
+			"a10", "track", "orbit_here", "orbit_home", "zoom", "time_slower", "time_faster", "fuze":
 				# none of that is yours on the ground
 				return true
 		if key.keycode in [KEY_SPACE, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS, KEY_EQUAL, KEY_F9]:
@@ -1683,7 +1717,7 @@ func _joy_button(b: JoyButton) -> void:
 			if playing:
 				toggle_track()
 			elif state == State.TITLE and menu_panel == "" and hud.hit_test(get_viewport().get_mouse_position()) == "":
-				open_vehicle_select()
+				_title_click("menu:deploy")
 			elif state in [State.VEHICLE, State.DIFFICULTY] and hud.hit_test(get_viewport().get_mouse_position()) == "":
 				# nothing under the pointer: A takes the highlighted card
 				_pick_confirm()
@@ -1740,7 +1774,7 @@ func _joy_button(b: JoyButton) -> void:
 				State.PAUSED:
 					_resume()
 				State.TITLE:
-					open_vehicle_select()
+					_title_click("menu:deploy")
 				State.VEHICLE, State.DIFFICULTY:
 					menu_action("pick:go")
 				State.PERK:
@@ -1765,7 +1799,7 @@ func _joy_button(b: JoyButton) -> void:
 			elif state == State.ARMORY or state == State.LOADOUT:
 				armory_tab = posmod(armory_tab - 1, arsenal.CATS.size() + 2)
 			elif state == State.TITLE:
-				set_ao(String(WorldBuilder.AOS[posmod(ao_index() - 1, WorldBuilder.AOS.size())]["id"]))
+				set_ao(String(aos()[posmod(ao_index() - 1, aos().size())]["id"]))
 			elif playing:
 				cycle_time(-1)
 		JOY_BUTTON_DPAD_RIGHT:
@@ -1776,15 +1810,15 @@ func _joy_button(b: JoyButton) -> void:
 			elif state == State.ARMORY or state == State.LOADOUT:
 				armory_tab = posmod(armory_tab + 1, arsenal.CATS.size() + 2)
 			elif state == State.TITLE:
-				set_ao(String(WorldBuilder.AOS[posmod(ao_index() + 1, WorldBuilder.AOS.size())]["id"]))
+				set_ao(String(aos()[posmod(ao_index() + 1, aos().size())]["id"]))
 			elif playing:
 				cycle_time(1)
 		JOY_BUTTON_DPAD_UP:
 			if state == State.TITLE:
-				set_ao(String(WorldBuilder.AOS[posmod(ao_index() - 1, WorldBuilder.AOS.size())]["id"]))
+				set_ao(String(aos()[posmod(ao_index() - 1, aos().size())]["id"]))
 		JOY_BUTTON_DPAD_DOWN:
 			if state == State.TITLE:
-				set_ao(String(WorldBuilder.AOS[posmod(ao_index() + 1, WorldBuilder.AOS.size())]["id"]))
+				set_ao(String(aos()[posmod(ao_index() + 1, aos().size())]["id"]))
 
 
 ## Every frame: the left stick slews the sensor in flight and moves the pointer in menus;
@@ -1851,13 +1885,17 @@ func _resume() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+## The AOs on offer: the ones built for FPS mode only while that mode is switched on.
 func aos() -> Array:
-	return WorldBuilder.AOS
+	if fps_enabled:
+		return WorldBuilder.AOS
+	return WorldBuilder.AOS.filter(func(a: Dictionary) -> bool: return not a.get("fps", false))
 
 
 func ao_index() -> int:
-	for i in WorldBuilder.AOS.size():
-		if WorldBuilder.AOS[i]["id"] == ao_id:
+	var list := aos()
+	for i in list.size():
+		if list[i]["id"] == ao_id:
 			return i
 	return 0
 
@@ -1901,9 +1939,9 @@ func _start_fps() -> void:
 	state = State.PLAYING
 	if not autotest:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	intermission = 10.0
-	radio("SPECTRE 2-1", "Ranger six, Spectre two-one, overhead %s. I'll work the big crowds out on the approaches. What gets past me is yours." % String(world["name"]), true)
-	radio("TOC", "Ranger six, they walk for the wall, not for you: keep out of arm's reach. Ammunition is in the crate behind you. Paint a spot with the designator and Spectre will put a one-oh-five on it.")
+	intermission = 25.0
+	radio("SPECTRE 2-1", "Ranger six, Spectre two-one, overhead %s. I'll work the big crowds further out. What gets past me is yours." % String(world["name"]), true)
+	radio("TOC", "Ranger six, you're forward of the wall and they will come for you the moment they see you. Break their line of sight and they lose you. Two or three rounds to put one down, one in the head. Supply's at your Humvee, and nothing's free.")
 	save_pilot()
 
 
@@ -2085,13 +2123,19 @@ func _title_click(pick: String) -> void:
 			Engine.set_meta("ao_scroll", hud.ao_scroll_now)
 			set_ao(pick.substr(3))
 	elif pick == "menu:deploy":
-		open_vehicle_select()
+		if fps_enabled and bool(world.get("fps", false)) and not iron:
+			# these AOs are built for it
+			_start_fps()
+		else:
+			open_vehicle_select()
 	elif pick == "menu:cas":
 		if iron:
 			_start_game()
 		else:
 			_start_cas()
 	elif pick == "menu:fps":
+		if not fps_enabled:
+			return
 		if iron:
 			_start_game()
 		else:
@@ -2611,6 +2655,8 @@ func spawn_boss(def: Dictionary, at := Vector3.INF) -> void:
 			# anywhere across an open approach, not just down its middle
 			ang += randf_range(-0.8, 0.8) * float(c["half"])
 		var r := maxf(randf_range(1900.0, 2600.0), float(c["rmin"]) + 200.0)
+		if world.has("spawn_r"):
+			r = (world["spawn_r"] as Vector2).y + 60.0
 		pos = Vector3(cos(ang), 0.0, sin(ang)) * r
 	var hp := float(def["hp"]) * (1.0 + 0.15 * maxi(0, wave - int(def["min_wave"]))) * float(difficulty["boss_hp"])
 	if Campaign.is_boss_wave(wave) and not def.has("pinata"):
@@ -3087,6 +3133,16 @@ func _volatile_frac() -> float:
 var strain_called := {}
 
 
+## The first time a strain turns up in a sortie: the FCO says what it is and the banner names it.
+func _strain_call(id: String, line: String, head: String) -> void:
+	if strain_called.has(id) or state != State.PLAYING or autotest:
+		return
+	strain_called[id] = true
+	radio("FCO", line, true)
+	banner = head
+	banner_t = real_t
+
+
 func _spawn_clump(c: Dictionary, n: int, r_at := -1.0, speed_scale := 1.0, force_kind := -1) -> void:
 	# Hordes mass well outside the town, 1.2-2.8 km out, and walk in: a gunship engages them
 	# on the approach, not at point blank. Some infected still emerge from the buildings.
@@ -3099,6 +3155,10 @@ func _spawn_clump(c: Dictionary, n: int, r_at := -1.0, speed_scale := 1.0, force
 		else:
 			var far_lo := maxf(lo, 1200.0 - 300.0 * flood)
 			r = randf_range(far_lo, maxf(minf(2800.0 + 400.0 * flood, float(c["rmax"])), far_lo + 100.0))
+	if world.has("spawn_r"):
+		# an AO built for fighting on foot: they mass a few hundred metres out, not kilometres
+		var sr: Vector2 = world["spawn_r"]
+		r = randf_range(sr.x, sr.y)
 	var ang: float = c["ang"]
 	var lat := 0.0
 	var spread_lat := 4.0
@@ -3134,6 +3194,11 @@ func _spawn_clump(c: Dictionary, n: int, r_at := -1.0, speed_scale := 1.0, force
 				radio("FCO", "Radar's painting a pack the IR can't see. Cold bodies. Husks. Flip to the TV [%s] and they stand right out." % key_name("sensor"), true)
 				banner = "HUSKS  //  COLD ON THE IR  //  USE THE TV [%s]" % key_name("sensor")
 				banner_t = real_t
+		elif wave >= 4 and roll > 1.0 - clampf(0.04 + 0.01 * (wave - 4), 0.0, 0.12):
+			# a riot line: a tight block in armour
+			kind = Horde.PLATED
+			n = mini(n, 45)
+			_strain_call("plated", "That block in the middle isn't dropping. Riot armour. The small stuff just rings off it: thirty mil or bigger, or burn them.", "PLATED  //  ARMOURED  //  USE THE HEAVY GUNS")
 	# Human-scale gaits: a healthy adult walks ~1.3 m/s and jogs ~3 m/s.
 	# The herd walks a steady human pace; runners manage a ragged jog; brutes lumber.
 	var base_v := randf_range(0.9, 1.4) * (1.0 + wave * 0.01) * speed_scale * stat("horde_speed")
@@ -3143,6 +3208,8 @@ func _spawn_clump(c: Dictionary, n: int, r_at := -1.0, speed_scale := 1.0, force
 		base_v = randf_range(0.6, 0.9)
 	elif kind == Horde.HUSK:
 		base_v = randf_range(1.7, 2.2)
+	elif kind == Horde.PLATED:
+		base_v = randf_range(0.95, 1.2)
 	if force_kind >= 0:
 		base_v *= speed_scale
 	base_v *= speed_event
@@ -3150,13 +3217,26 @@ func _spawn_clump(c: Dictionary, n: int, r_at := -1.0, speed_scale := 1.0, force
 	if vol_frac > 0.0 and not strain_called.has("vol") and state == State.PLAYING and not autotest:
 		strain_called["vol"] = true
 		radio("FCO", "See the ones glowing white in the pack? Volatiles. Full of gas. Put a round in one and it takes its neighbours with it.", true)
+	# two more that walk in among the ordinary dead
+	var split_frac := clampf(0.012 + 0.004 * (wave - 5), 0.0, 0.04) if (kind == 0 and wave >= 5) else 0.0
+	var howl_frac := clampf(0.008 + 0.003 * (wave - 3), 0.0, 0.025) if (kind == 0 and wave >= 3) else 0.0
 	var spread_r := 3.0 + sqrt(n) * 1.6
 	for i in n:
 		var rr := r + randfn(0.0, spread_r)
 		var ll := lat + clampf(randfn(0.0, spread_lat * 0.6), -spread_lat, spread_lat)
 		var p := radial * rr + perp * ll
 		var kd := Horde.VOLATILE if (vol_frac > 0.0 and randf() < vol_frac) else kind
-		if not horde.spawn(p.x, p.y, base_v * randf_range(0.9, 1.1), kd, randf_range(arrive.x, arrive.y)):
+		var vk := 1.0
+		if kd == 0 and split_frac + howl_frac > 0.0:
+			var sr := randf()
+			if sr < split_frac:
+				kd = Horde.SPLITTER
+				vk = 0.8
+				_strain_call("split", "Big swollen ones in the crowd. Splitters. Pop one and three little fast ones come out of it, so hit them with something that has a blast.", "SPLITTERS  //  THREE MITES EACH  //  USE BLAST OR FIRE")
+			elif sr < split_frac + howl_frac:
+				kd = Horde.HOWLER
+				_strain_call("howl", "Hot heads in the pack: howlers. When one dies it screams and everything round it starts running. Take them a long way out, or take the whole crowd at once.", "HOWLERS  //  THE CROWD RUNS WHEN ONE DIES")
+		if not horde.spawn(p.x, p.y, base_v * vk * randf_range(0.9, 1.1), kd, randf_range(arrive.x, arrive.y)):
 			return
 
 
@@ -3236,9 +3316,9 @@ func _wave_cleared() -> void:
 	save_pilot()
 	if mode != "gunship":
 		# no perk screen in the cockpit or on the ground: a breather, then the next wave
-		intermission = 12.0 if mode == "cas" else 20.0
+		intermission = 12.0 if mode == "cas" else 45.0
 		if mode == "fps":
-			fps.resupply()
+			fps.on_wave_clear()
 		return
 	offer_perks(day_end)
 
@@ -3465,7 +3545,7 @@ func on_impact(pos: Vector3, w: Dictionary, k: int, from_a10: bool) -> void:
 		if mode == "cas":
 			cas.on_player_impact(pos, k)
 	if mode == "fps":
-		fps.on_blast(pos, w, from_a10)
+		fps.on_blast(pos, w, from_a10, k)
 	if k > 0:
 		arsenal.credit(w, k, from_a10)
 		var gun: bool = w["kind"] in ["rotary", "auto"] or w["id"] == "skeet"
@@ -3661,6 +3741,9 @@ func _process(delta: float) -> void:
 		radio("PILOT", "Overpressure! Airframe's holding.", true)
 	var us := Time.get_ticks_usec()
 	horde.update_sim(dt, wave)
+	for hw: Vector3 in horde.howls:
+		sfx.play_at("charge", hw, cam.global_position, 4.0, 1.7)
+	horde.howls.clear()
 	prof_horde += Time.get_ticks_usec() - us
 	add_kills(horde.take_rad_kills(), horde.rad_center, false)
 	_update_track()
@@ -3727,6 +3810,8 @@ func _process(delta: float) -> void:
 	var engine_pitch := 0.85 + 0.3 * (speed - SPEED_MIN) / (SPEED_MAX - SPEED_MIN)
 	if mode == "cas":
 		engine_pitch = 0.8 + 0.45 * float(cas.throttle) if not cas.crashed and float(cas.fuel) > 0.0 else 0.3
+	elif mode == "fps":
+		engine_pitch = fps.engine_pitch(engine_pitch)
 	sfx.tick(dt, t, engine_pitch)
 	if state != State.PAUSED and state != State.ARMORY:
 		_update_radio(delta)
@@ -4157,16 +4242,21 @@ func _autotest_setup() -> void:
 				["set_fps", "inspect", -1.0], ["wait", 0.3], ["shot", "gun%d_hip" % k], ["set_fps", "auto_ads", true], ["wait", 0.5], ["shot", "gun%d_ads" % k], ["set_fps", "auto_ads", false]])
 		aq.append(["quit"])
 	elif "--fps" in OS.get_cmdline_user_args():
-		# on foot: every weapon into a crowd walking at us, the designator, a walk back to the crate, the map, and a mauling
-		aq = [["wait", 1.5], ["shot", "fps_start"], ["fps_crowd", 400, 30.0, 110.0], ["wait", 1.0],
-			["fps_look", 60.0, 1.0], ["fps_fire", true], ["wait", 2.5], ["shot", "fps_m4"], ["fps_fire", false],
+		# on foot: the store, the Humvee into a crowd, every weapon, the designator, the map, and a mauling
+		aq = [["wait", 1.5], ["shot", "fps_start"],
+			["fps_call", "set_store", [true]], ["fps_call", "store_buy_row", [5]], ["fps_call", "store_buy_row", [4]], ["wait", 0.4], ["shot", "fps_store"], ["fps_call", "set_store", [false]],
+			["fps_call", "toggle_vehicle"], ["set_fps", "auto_drive", Vector2(0, 1)], ["wait", 3.0], ["shot", "fps_drive"],
+			["fps_crowd", 250, 25.0, 90.0], ["wait", 3.5], ["shot", "fps_ram"], ["fps_say"],
+			["set_fps", "auto_drive", Vector2(0, -1)], ["wait", 2.5], ["set_fps", "auto_drive", Vector2.ZERO], ["wait", 1.0], ["fps_call", "toggle_vehicle"], ["wait", 0.6], ["shot", "fps_dismount"],
+			["fps_crowd", 300, 40.0, 110.0], ["wait", 0.5],
+			["fps_look", 45.0, 1.0], ["fps_fire", true], ["wait", 2.5], ["shot", "fps_m4"], ["fps_fire", false], ["fps_say"],
 			["fps_sel", 1], ["wait", 0.5], ["fps_fire", true], ["wait", 3.0], ["shot", "fps_saw"], ["fps_fire", false],
-			["fps_sel", 2], ["wait", 0.5], ["fps_look", 25.0, 1.0], ["fps_fire", true], ["wait", 0.1], ["fps_fire", false], ["wait", 0.2], ["shot", "fps_shotgun"],
-			["fps_sel", 3], ["wait", 0.5], ["fps_look", 70.0, 4.0], ["fps_fire", true], ["wait", 0.1], ["fps_fire", false], ["wait", 2.2], ["shot", "fps_m320"],
-			["fps_sel", 4], ["wait", 0.5], ["fps_look", 260.0, 0.0], ["wait", 0.2], ["fps_fire", true], ["wait", 4.0], ["fps_fire", false], ["wait", 3.0], ["shot", "fps_laser"],
+			["fps_sel", 2], ["wait", 0.5], ["fps_look", 15.0, 1.0], ["fps_fire", true], ["wait", 0.1], ["fps_fire", false], ["wait", 0.2], ["shot", "fps_shotgun"],
+			["fps_sel", 3], ["wait", 0.5], ["fps_look", 60.0, 4.0], ["fps_fire", true], ["wait", 0.1], ["fps_fire", false], ["wait", 2.2], ["shot", "fps_m320"],
+			["fps_sel", 4], ["wait", 0.5], ["fps_look", 200.0, 0.0], ["wait", 0.2], ["fps_fire", true], ["wait", 4.0], ["fps_fire", false], ["wait", 3.0], ["shot", "fps_laser"],
 			["fps_sel", 0], ["fps_walk", Vector2(0.4, -1.0)], ["wait", 1.5], ["shot", "fps_walk"], ["fps_walk", Vector2.ZERO],
 			["fps_say"], ["tac"], ["wait", 0.5], ["shot", "fps_map"], ["tac"],
-			["fps_crowd", 60, 0.5, 6.0], ["wait", 2.0], ["shot", "fps_mauled"], ["fps_say"], ["quit"]]
+			["wait", 3.0], ["shot", "fps_mauled"], ["fps_say"], ["fps_call", "use_medkit"], ["wait", 3.0], ["fps_say"], ["quit"]]
 	elif "--cas-land" in OS.get_cmdline_user_args():
 		# just the FARP: a long final, the landing, hot pits, and away again
 		aq = [["cas_rtb"], ["wait", 4.0], ["shot", "land_final"], ["wait", 20.0], ["shot", "land_short"], ["wait", 26.0], ["shot", "land_down"],
@@ -4192,6 +4282,39 @@ func _autotest_setup() -> void:
 			if ids[i] in ["m102", "griffin", "jdam", "hydra"]:
 				aq.append(["shot", "sig_" + ids[i]])
 		aq.append(["quit"])
+	elif "--hel" in OS.get_cmdline_user_args():
+		# the laser's burn bubble: a crowd 4 to 8 m wide of the beam's own 2.6 m, held on for three seconds
+		aq = [["load", ["ahel"]], ["aim", Vector3(-300, 0, 0), 3.0], ["wait", 1.0], ["crowd", Vector3(-300, 0, 0), 400, 9.0],
+			["sel", "ahel"], ["hold", 3.0], ["wait", 1.5], ["shot", "hel"], ["wait", 4.0], ["shot", "hel_after"], ["quit"]]
+	elif "--a10" in OS.get_cmdline_user_args():
+		# the gun run on a column that keeps walking: it was marked at 500 m and is 60 m on by the time he fires
+		aq = [["load", ["m134", "a10"]], ["aim", Vector3(500, 0, 0), 9.0], ["wait", 1.0], ["crowd", Vector3(500, 0, 0), 350, 22.0, 3.0],
+			["wait", 0.5], ["shot", "a10_offer"], ["hawg"], ["wait", 8.0], ["hawg_say"], ["aim", Vector3(460, 0, 0), 9.0], ["shot", "a10_inbound"],
+			["wait", 9.0], ["hawg_say"], ["wait", 4.5], ["shot", "a10_guns"], ["wait", 6.0], ["shot", "a10_after"], ["quit"]]
+	elif "--strains2" in OS.get_cmdline_user_args():
+		# plated shrug off small hits and fall to big ones; a splitter leaves three mites; a howler's death starts a run
+		var A := Vector3(500, 0, 0)
+		var B := Vector3(500, 0, 120)
+		var C := Vector3(500, 0, -120)
+		aq = [["wait", 1.0], ["aim", A, 4.0],
+			["kinds", A, Horde.PLATED, 40, 6.0, 1.0], ["wait", 0.5], ["shot", "s2_plated"], ["hit", A, 12.0, 1.0], ["hit", A, 12.0, 1.0], ["hit", A, 12.0, 30.0],
+			["aim", B, 4.0], ["kinds", B, Horde.SPLITTER, 30, 8.0, 1.0], ["wait", 2.5], ["shot", "s2_split"], ["hit", B, 14.0, 30.0], ["wait", 0.6], ["pace", B, 30.0], ["shot", "s2_mites"],
+			["aim", C, 4.0], ["kinds", C, 0, 120, 16.0, 1.0], ["kinds", C, Horde.HOWLER, 6, 2.0, 1.0], ["wait", 2.5], ["shot", "s2_howl"], ["pace", C, 30.0], ["hit", C, 3.0, 30.0], ["wait", 0.3], ["pace", C, 30.0],
+			["quit"]]
+	elif "--newguns" in OS.get_cmdline_user_args():
+		# the cryo projector, incendiary 40 mm, sticky foam and the acoustic cannon, each on a crowd of its own
+		var A := Vector3(500, 0, 0)
+		var B := Vector3(500, 0, 160)
+		var C := Vector3(500, 0, -160)
+		var D := Vector3(650, 0, 0)
+		aq = [["load", ["cryo", "inc40", "foam", "lrad"]], ["wait", 1.0],
+			["aim", A, 5.0], ["crowd", A, 250, 14.0, 1.2], ["wait", 1.5], ["pace", A, 40.0], ["sel", "cryo"], ["hold", 3.0], ["wait", 7.5], ["shot", "ng_cryo"], ["pace", A, 40.0],
+			["aim", B, 5.0], ["crowd", B, 250, 14.0, 1.2], ["wait", 1.5], ["sel", "inc40"], ["hold", 3.0], ["wait", 1.0], ["shot", "ng_inc40"], ["wait", 4.0], ["pace", B, 60.0],
+			["aim", C, 7.0], ["crowd", C, 400, 40.0, 1.2], ["wait", 1.5], ["sel", "foam"], ["hold", 0.2], ["wait", 13.0], ["shot", "ng_foam"], ["pace", C, 70.0],
+			["aim", D, 6.0], ["crowd", D, 300, 16.0, 1.2], ["wait", 1.5], ["pace", D, 80.0], ["sel", "lrad"], ["hold", 4.0], ["shot", "ng_lrad"], ["pace", D, 120.0],
+			["quit"]]
+	elif "--pin" in OS.get_cmdline_user_args():
+		aq = [["wait", 1.0], ["pincheck"], ["wait", 0.5], ["pincheck"], ["quit"]]
 	elif "--dodge" in OS.get_cmdline_user_args():
 		# a Hurler and nothing else: fly steady through the first throw, then change speed or height after each one
 		aq = [["aim", Vector3(-300, 0, 0), 12.0], ["stalker", "hurler", Vector3(300, 0, -300)], ["wait", 16.0],
@@ -4305,6 +4428,56 @@ func _autotest_trigger() -> bool:
 	while not aq.is_empty():
 		var a: Array = aq.pop_front()
 		match String(a[0]):
+			"crowd":
+				# n infected scattered within r of a spot, to shoot at
+				var cc: Vector3 = a[1]
+				for k in int(a[2]):
+					var o := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * float(a[3])
+					horde.spawn(cc.x + o.x, cc.z + o.y, float(a[4]) if a.size() > 4 else 1.0, 0, 80.0)
+			"hawg":
+				arsenal.quick_a10()
+				print("HAWG called=%s eta=%.1f" % [not arsenal.a10.is_empty(), arsenal.a10_eta()])
+			"hawg_say":
+				if not arsenal.a10.is_empty():
+					var tg: Vector3 = arsenal.a10["target"]
+					print("HAWG target=(%.0f, %.0f) tally=%d eta=%.1f" % [tg.x, tg.z, int(arsenal.a10["tally"]), arsenal.a10_eta()])
+			"kinds":
+				# a knot of one strain at a spot: [pos, kind, n, radius, speed]
+				var kc: Vector3 = a[1]
+				for k in int(a[3]):
+					var ko := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * float(a[4])
+					horde.spawn(kc.x + ko.x, kc.z + ko.y, float(a[5]), int(a[2]), 80.0)
+			"hit":
+				# one blast at a spot: [pos, r_kill, damage]
+				var hk: int = horde.blast(a[1], float(a[2]), float(a[2]), float(a[3]), 4.0)
+				print("HIT r=%.0f dmg=%.1f kills=%d alive=%d" % [float(a[2]), float(a[3]), hk, horde.alive_count])
+			"pace":
+				# mean speed of whatever is walking within r of a spot
+				var pi2: PackedInt32Array = horde.near_list(a[1], float(a[2]), 500, {})
+				var pv := 0.0
+				var pr := 0.0
+				for i in pi2:
+					pv += horde.z_v[i]
+					pr += horde.pos_of(i).length()
+				print("PACE n=%d mean_v=%.2f mean_range=%.0f alive=%d kills=%d" % [pi2.size(), pv / maxf(pi2.size(), 1), pr / maxf(pi2.size(), 1), horde.alive_count, kills])
+			"pincheck":
+				# the M134's suppression: nothing may move, everything must slow
+				var pc := Vector3(-300, 0, 0)
+				for k in 60:
+					horde.spawn(pc.x + randf_range(-3.0, 3.0), pc.z + randf_range(-3.0, 3.0), 2.0, 0, 80.0)
+				var ids: PackedInt32Array = horde.near_list(pc, 6.0, 200, {})
+				var before: Array[Vector2] = []
+				var v0 := 0.0
+				for i in ids:
+					before.append(horde.pos_of(i))
+					v0 += horde.z_v[i]
+				var n: int = horde.pin(pc, 5.0, 0.5, 0.4)
+				var moved := 0.0
+				var v1 := 0.0
+				for k in ids.size():
+					moved = maxf(moved, before[k].distance_to(horde.pos_of(ids[k])))
+					v1 += horde.z_v[ids[k]]
+				print("PINCHECK found=%d pinned=%d max_moved=%.3f v_before=%.2f v_after=%.2f" % [ids.size(), n, moved, v0 / maxf(ids.size(), 1), v1 / maxf(ids.size(), 1)])
 			"aim":
 				track = a[1]
 				fov_target = a[2]
@@ -4486,6 +4659,8 @@ func _autotest_trigger() -> bool:
 				fps.select(int(a[1]))
 			"set_fps":
 				fps.set(String(a[1]), a[2])
+			"fps_call":
+				fps.callv(String(a[1]), a[2] if a.size() > 2 else [])
 			"fps_fire":
 				cas_auto_fire = bool(a[1])
 			"fps_walk":
@@ -4498,7 +4673,7 @@ func _autotest_trigger() -> bool:
 					var sp: Vector3 = fps.pos + out2 * randf_range(float(a[2]), float(a[3])) + side * randf_range(-1.0, 1.0) * minf(float(a[3]) * 0.3, 14.0)
 					horde.spawn(sp.x, sp.z, randf_range(0.9, 1.5), 2 if randf() < 0.05 else 0, randf_range(arrive.x, arrive.y))
 			"fps_say":
-				print("FPS hp=%.0f kills=%d heads=%d pos=%s ammo=%s" % [fps.hp, fps.kills, fps.headshots, str(fps.pos), str(fps.weapons.map(func(w): return [w["ammo"], w["reserve"]]))])
+				print("FPS hp=%.0f armor=%.0f med=%d kills=%d heads=%d shots=%d hunters=%d veh=%.0f/%.1fm/s rp=%d pos=%s ammo=%s" % [fps.hp, fps.armor, fps.medkits, fps.kills, fps.headshots, shots_fired, fps.hunters.size(), fps.vhp, fps.vspeed, rp, str(fps.pos), str(fps.weapons.map(func(w): return [w["ammo"], w["reserve"]]))])
 			"cas_fire":
 				cas_auto_fire = bool(a[1])
 			"cas_lock":
@@ -4585,6 +4760,15 @@ func _tour() -> void:
 	var steps := [[1.0, "shot_title"], [1.5, "start"], [2.0, "wide"], [5.5, "shot_wide"], [6.0, "med"],
 		[9.0, "shot_med"], [9.5, "refuge"], [12.5, "shot_refuge"], [13.0, "town"], [16.0, "shot_town"],
 		[16.5, "block"], [19.5, "shot_block"], [20.0, "quit"]]
+	# --peek=x,z,fov;x,z,fov: look at these spots instead, one shot each (p0, p1, ...)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--peek="):
+			steps = [[1.5, "start"]]
+			var spots := arg.substr(7).split(";")
+			for i in spots.size():
+				steps.append([2.0 + i * 2.6, "peek:" + spots[i]])
+				steps.append([4.3 + i * 2.6, "shot_p%d" % i])
+			steps.append([2.2 + spots.size() * 2.6, "quit"])
 	if auto_step >= steps.size() or real_t < float(steps[auto_step][0]):
 		return
 	var act: String = steps[auto_step][1]
@@ -4629,5 +4813,10 @@ func _tour() -> void:
 			print("TOUR %s alive=%d fps=%d" % [ao_id, horde.alive_count, Engine.get_frames_per_second()])
 			get_tree().quit()
 		_:
+			if act.begins_with("peek:"):
+				var f := act.substr(5).split_floats(",")
+				track = Vector3(f[0], 0.0, f[1])
+				fov_target = f[2] if f.size() > 2 else 6.0
+				return
 			DirAccess.make_dir_recursive_absolute("user://autotest")
 			get_viewport().get_texture().get_image().save_png("user://autotest/%s_%s.png" % [ao_id, act.substr(5)])

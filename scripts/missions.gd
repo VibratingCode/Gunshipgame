@@ -46,6 +46,16 @@ const STORY := {
 		"evac": ["EXFIL // THE QUAY", "Three helicopters onto the quay, one at a time. Hold the landward side until the last one lifts."],
 		"won": "The last helicopter swings out over the breakwater. Trident is empty. Somewhere out there the ship is still sailing.",
 	},
+	"isles": {
+		"days": [
+			["THE ISLAND", "Fort Solace: an island in the lake and five bridges to it. Make every yard of deck cost them."],
+			["LOW WATER", "The lake's dropping. Engineers want to blow the bridges, but the relief column needs one standing."],
+			["NO BOATS", "The ferries were scuttled at the far shore. It's helicopters now: three at dawn, into the fort."],
+		],
+		"mid": ["They've got the old lighthouse lit again. Says it's for you.", "Somebody counted the bridges twice last night. Still five.", "The fort's well is good. First clean water any of them have had in a month."],
+		"evac": ["EXFIL // THE PARADE GROUND", "Three helicopters into the fort, one at a time. Keep the bridges clear until the last one is out."],
+		"won": "The last bird lifts off the island and turns south across the water. Fort Solace is empty. Bring it home, Spectre.",
+	},
 	"river": {
 		"days": [
 			["THE ISLAND", "Blackwater Prison: the only dry ground for miles, and four bridges in. Make the bridges cost them."],
@@ -651,7 +661,7 @@ func wave_started(wave: int) -> void:
 		next_obj = INF
 		return
 	next_obj = minf(next_obj, randf_range(40.0, 80.0))
-	var st: Dictionary = STORY.get(String(main.ao_base), STORY["city"])
+	var st := _story()
 	var day_len: int = main.DAY_LEN
 	var d := (wave - 1) / day_len
 	var in_day := (wave - 1) % day_len
@@ -667,6 +677,28 @@ func wave_started(wave: int) -> void:
 	elif in_day == 2:
 		main.radio("OVERWATCH", String(st["mid"][d]))
 
+
+
+## The campaign text for this AO. An AO with a place of its own but nothing written for it gets a
+## story made from its refuge and its briefing; a plain variant borrows its base AO's.
+func _story() -> Dictionary:
+	var id := String(main.ao_id)
+	if STORY.has(id):
+		return STORY[id]
+	if String(main.world.get("builder", "")) == "":
+		return STORY.get(String(main.ao_base), STORY["city"])
+	var up := String(main.world["refuge"])
+	var r := up.capitalize()
+	return {
+		"days": [
+			[up, String(main.world["brief"])],
+			["SECOND NIGHT", "%s held. The relief column is still two days out, and there are more of them on the move than there were yesterday." % r],
+			["LAST LIGHT", "Helicopters at dawn: three lifts out of %s. One more night first." % r],
+		],
+		"mid": ["They can hear you up there. It helps more than you'd think.", "Somebody's got a radio going down there. Music. First any of us have heard in a month.", "Head count's the same as this morning. Keep it that way."],
+		"evac": ["EXFIL // %s" % up, "Three helicopters into %s, one at a time. Keep them off it until the last one is out." % r],
+		"won": "The last helicopter lifts out of %s and turns for home. There is nobody left down there to protect. Bring it home, Spectre." % r,
+	}
 
 func evac_running() -> bool:
 	return not evac.is_empty()

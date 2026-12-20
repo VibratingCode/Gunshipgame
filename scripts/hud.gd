@@ -30,10 +30,10 @@ const CAS_CONTROLS := [
 	"Land on the FARP strip (gear comes down by itself), stop, and you're rearmed and refuelled. Look up past 140 kt to take off.",
 ]
 const FPS_CONTROLS := [
-	"MOUSE  look     LMB  fire     RMB  aim down the sights     WHEEL / 1-5 / Q E  weapon     R  reload",
-	"W A S D  move     SHIFT  sprint     SPACE  jump     TAB  map     X  IR / TV     F  palette",
-	"1 M4   2 SAW   3 shotgun   4 40 mm   5 laser designator: click for one of Spectre's 105s on the spot, hold for the 40 mm",
-	"They walk for the wall, not for you: stay out of arm's reach. The crate where you started refills your ammunition.",
+	"MOUSE  look     LMB  fire     RMB  aim down the sights     WHEEL / 1-5 / Q E  weapon     R  reload     H  medkit",
+	"W A S D  move / drive     SHIFT  sprint     SPACE  jump / handbrake     F  get in or out of the Humvee     B  supply (at the truck or the crate)",
+	"ENTER  call the next wave early     TAB  map     X  IR / TV     Break their line of sight and they lose you.",
+	"Body shots take two or three rounds; a head takes one. Ammunition, medkits, armour and weapons cost field requisition: every kill pays.",
 ]
 const PAD_CONTROLS := [
 	"L STICK  slew sensor     RT  fire (hold: charge / consent)     LT  zoom in     B  zoom step     A  point track + auto lead",
@@ -1359,6 +1359,7 @@ func _markers(sz: Vector2, c: Vector2) -> void:
 	var cam: Camera3D = main.cam
 	var ars = main.arsenal
 	_mark(cam, Vector3(0, float(main.world["refuge_h"]), 0), String(main.refuge_name), sz, c, true)
+	_a10_line(cam)
 	if not ars.a10.is_empty():
 		_mark(cam, ars.a10["pos"], "HAWG 1-1", sz, c, false)
 		if not ars.a10["at_ip"]:
@@ -1522,6 +1523,52 @@ func _nuke_panel(sz: Vector2, c: Vector2) -> void:
 	elif int(w["ammo"]) > 0:
 		txt(Vector2(c.x, y + 72), "HOLD FIRE %.1f S FOR RELEASE CONSENT" % need, DIM, 14, 1)
 
+## The strafe the Hog will fly, drawn on the ground: bright with a countdown once he is called,
+## faint under the crosshair while a run is there to be called.
+func _a10_line(cam: Camera3D) -> void:
+	var ars = main.arsenal
+	if main.mode != "gunship" or main.state != main.State.PLAYING:
+		return
+	var w: Dictionary = ars.by_id("a10")
+	var live: bool = not ars.a10.is_empty() and ars.a10_eta() > -2.0
+	var ready: bool = ars.a10.is_empty() and w["owned"] and ars.is_equipped("a10") and float(w["cd"]) <= 0.0 and int(w["ammo"]) > 0
+	if not live and not ready:
+		return
+	var at: Vector3 = ars.a10["target"] if live else main.aim_point
+	var ends: Array[Vector3] = ars.a10_line(at)
+	for e in ends:
+		if (cam.global_transform.affine_inverse() * e).z > -2.0:
+			return
+	var a := proj(ends[0])
+	var b := proj(ends[1])
+	if a.distance_to(b) < 14.0:
+		return
+	var col := Color(GOOD, 0.95) if live else Color(FG, 0.3)
+	var d := (b - a).normalized()
+	var nrm := Vector2(-d.y, d.x)
+	if live:
+		ln(a, b, col, 2.0)
+	else:
+		# dashed while it is only an offer
+		var n := 9
+		for k in n:
+			if k % 2 == 0:
+				ln(a.lerp(b, float(k) / n), a.lerp(b, float(k + 1) / n), col, 1.5)
+	# the burst runs from a to b: a bar where it starts, an arrowhead where it ends
+	ln(a - nrm * 8.0, a + nrm * 8.0, col, 2.0 if live else 1.5)
+	ln(b, b - d * 12.0 + nrm * 7.0, col, 2.0 if live else 1.5)
+	ln(b, b - d * 12.0 - nrm * 7.0, col, 2.0 if live else 1.5)
+	if live:
+		var eta: float = ars.a10_eta()
+		var tally: int = ars.a10["tally"]
+		var label := "GUNS" if eta <= 0.0 else "HAWG GUNS IN %d S" % int(ceil(eta))
+		txt(b + nrm * 14.0 + d * 6.0, label, col, 15, 0, font_b)
+		if eta > 0.0:
+			txt(b + nrm * 14.0 + d * 6.0 + Vector2(0, 16), "TALLY %d" % tally if tally >= 6 else "NO TALLY // ON YOUR MARK", col if tally >= 6 else Color(WARN, 0.9), 13)
+	else:
+		txt(b + nrm * 12.0 + d * 6.0, "%s  HAWG" % main.bound_key("a10"), col, 11)
+
+
 func _mark(cam: Camera3D, p: Vector3, label: String, sz: Vector2, c: Vector2, edge_arrow: bool, col := FG) -> void:
 	var local := cam.global_transform.affine_inverse() * p
 	var behind := local.z > -2.0
@@ -1569,6 +1616,8 @@ func _mark(cam: Camera3D, p: Vector3, label: String, sz: Vector2, c: Vector2, ed
 static func ao_category(a: Dictionary) -> String:
 	if a.get("challenge", false):
 		return "CHALLENGE"
+	if a.get("fps", false):
+		return "ON FOOT"
 	var n := int(a.get("paths", 1))
 	if n <= 1:
 		return "ONE PATH"
@@ -2307,7 +2356,10 @@ func _title(sz: Vector2, c: Vector2) -> void:
 
 	# the menu
 	var my := ly + 160.0
-	for it in [["DEPLOY", "menu:deploy", "ENTER"], ["FLY CAS  //  A-10C", "menu:cas", "C"], ["ON FOOT  //  RANGER 6", "menu:fps", "G"], ["SETTINGS", "menu:settings", "ESC"], ["QUIT TO DESKTOP", "menu:quit", ""]]:
+	var items := [["DEPLOY", "menu:deploy", "ENTER"], ["FLY CAS  //  A-10C", "menu:cas", "C"], ["ON FOOT  //  RANGER 6", "menu:fps", "G"], ["SETTINGS", "menu:settings", "ESC"], ["QUIT TO DESKTOP", "menu:quit", ""]]
+	if not main.fps_enabled:
+		items.remove_at(2)
+	for it in items:
 		var first: bool = it[1] == "menu:deploy"
 		var r := Rect2(Vector2(lx - 20, my - (40.0 if first else 32.0)), Vector2(400, 54 if first else 46))
 		var hot := open and r.has_point(mouse)

@@ -56,29 +56,53 @@ the audit, the quiet).
 
 ## FPS mode: Ranger 6
 
-**Fight on foot** (G on the title screen) puts you on the ground in front of the wall with a rifle, and
-the AI flies Spectre 2-1 overhead (`scripts/fps.gd`, weapon models in `scripts/gun_kit.gd`).
+> **Shelved for now.** FPS mode and its maps are still in the game but off the title screen. Launch with
+> `godot --path . -- --fps-enable` to get the menu entry, the G key and the ON FOOT maps back.
 
-- The infected still only want the refuge. They don't chase you, they walk through you: anything in
-  arm's reach tears at you as it passes, and a boss reaches as far as it is big. Health comes back after
-  a few seconds out of contact. Go down and the sortie is over.
-- **1 M4A1** (red dot), **2 M249 SAW**, **3 M870** shotgun, **4 M320** 40 mm, **5 laser designator**.
-  Rounds go through a body or two, headshots hit 2.5x, and small arms barely scratch a boss.
-- The **designator** is how you kill the big things: click and Spectre puts a 105 on the spot (six
-  seconds between rounds), hold and its 40 mm walks onto it. It refuses anything within 35 m of you, and
-  it can be masked by buildings until the orbit comes round.
-- Spectre leaves the 90 m round you alone and works the crowds further out.
-- Ammunition: the crate where you started refills your pouches, and so does clearing a wave.
-- WASD move, Shift sprint, Space jump, LMB fire, RMB sights, wheel / 1-5 / Q E weapon, R reload,
-  Tab map, X IR / TV. No controller support on foot yet.
+**Fight on foot** (G on the title screen, or Deploy on an ON FOOT map) puts you on the ground out on the
+approach, a couple of hundred metres from where the horde masses, and the AI flies Spectre 2-1 overhead
+(`scripts/fps.gd`, weapon models in `scripts/gun_kit.gd`). It is the hard seat.
 
-`godot --path . --audio-driver Dummy -- --autotest --fps` runs it through every weapon; `--fps-guns`
-photographs each model side on, at the hip and down the sights.
+- **They hunt you.** Anything that sees you leaves its line and comes for you, worked up to a jog (runners
+  to a sprint). Shooting, sprinting and driving carry further. Break line of sight for five seconds and
+  they give up and go back to the wall. Up to 240 can be on you at once.
+- **Two or three rounds to the body, one to the head.** Small arms barely scratch a boss.
+- **You don't heal.** Health creeps back to a third and stops. The rest is a **medkit** (H, 2.4 s with your
+  hands full) and **plates**, which soak 60% of a hit until they're gone. Go down and the sortie is over.
+- **Nothing is free.** You walk out with an M4, six magazines, one medkit and two fire missions. Kills pay
+  requisition, a cleared wave pays a bounty, and **B** at the Humvee or the supply crate opens the store:
+  ammunition, medkits, plates, fire missions, the **M870**, **M320** and **M249**, and a repair that brings
+  the Humvee to you. The world doesn't pause while you shop.
+- **The Humvee** (F to get in or out): 86 km/h down the lane, and it runs down what's in front of the
+  bumper, at a cost in speed and bodywork. Sit still in a crowd and they tear it apart; walls and bosses
+  wreck it. You can't shoot from the wheel.
+- The **designator** spends a fire mission: one 105 on the spot, and Spectre's 40 mm follows it in while
+  you keep painting. It refuses anything within 35 m of you and can be masked by buildings.
+- Wave sizes are cut to what a rifle and a gunship can hold, and 45 seconds separate waves (Enter calls
+  the next one early).
+- WASD move / drive, Shift sprint, Space jump / handbrake, LMB fire, RMB sights, wheel / 1-5 / Q E weapon,
+  R reload, H medkit, F Humvee, B supply, Tab map, X IR / TV. No controller support on foot yet.
+
+### Maps built for it
+
+The **ON FOOT** group in the AO list. Deploy on one and you go in on foot.
+
+- **AO Gauntlet**: one long street canyon to Checkpoint Zulu, with staggered concrete barriers and
+  sandbag positions to fall back through.
+- **AO Crossfire**: a checkpoint on a junction with three streets into it.
+- **AO Trenchline**: open ground in front of an outpost, three lines of HESCO with gaps in them, a
+  bunker on each you can get on top of.
+
+Each checkpoint has a fighting platform in every corner with a ramp up to it. FPS mode still works on
+every other AO: the horde's start line is pulled in to a few hundred metres there.
+
+`godot --path . --audio-driver Dummy -- --autotest --fps --ao=gauntlet` runs the store, the Humvee and
+every weapon; `--fps-guns` photographs each model side on, at the hip and down the sights.
 
 ## Title screen
 
 The live AO plays out behind the menu. **Deploy** (Enter) takes you to the pre-sortie loadout, **Fly CAS**
-(C) puts you in the A-10 (see CAS mode), **Fight on foot** (G) puts you on the ground (see FPS mode), and **Settings** (Esc) opens sensitivity, invert Y, volume, sensor,
+(C) puts you in the A-10 (see CAS mode), and **Settings** (Esc) opens sensitivity, invert Y, volume, sensor,
 palette, the dev farm and the career wipe. On the right
 is the list of areas of operations (W / S or click) with each one's threat rating and your best day and wave,
 and a briefing for the selected AO with a live plan view of its approaches and the horde already on them.
@@ -181,6 +205,9 @@ Two kinds change how you shoot:
 | --- | --- | --- | --- |
 | **Volatile** | wave 3 (a few in a hundred, up to 5%) | Swollen, shuddering, glowing white on the IR; jaundice yellow on the TV | Kill one and it bursts: everything within 5 m dies and fragments reach 11 m. Other volatiles in reach go off a beat later, so a chain ripples through a pack. One round in the right place clears a street |
 | **Husk** | wave 5 (packs of up to 60) | Stone cold: a few degrees off the ground, so the IR barely shows them. Bone white on the TV. The radar still paints them | Switch to the colour TV (**X**) to see them. They walk at 1.7–2.2 m/s, quicker than the herd |
+| **Plated** | wave 4 (a block of up to 45) | Riot armour: a cold slab of chest between a warm head and legs; dark blue on the TV | Every hit loses 0.6 to the plate (it never stops more than 80%), six hit points. The .50s and miniguns ring off it: use 30 mm or bigger. Beams and fire do half |
+| **Splitter** | wave 5 (one to four in a hundred) | Half again the size, a belly that squirms on the IR; purple on the TV | Kill it and three **mites** come out: half size, 4 to 5 m/s, one hit each. Use something with a blast or leave a fire where it falls |
+| **Howler** | wave 3 (up to 2.5%) | A swollen head burning white-hot; red on the TV | It dies screaming and everything within 28 m breaks into a run (1.8 times its pace, up to 3.6 m/s). Kill it a long way out, or take the whole crowd with it |
 
 ## Areas of operations
 
@@ -195,24 +222,38 @@ Pick an AO on the title screen. The world behind the menu is the live AO.
 | **FROSTBITE** | Kepler Station | Ice sheet, frozen lake, mountains, LC-130 on the skiway | Near-black cold terrain, infected glow white-hot, blowing-snow haze |
 | **FOR GOD, FOR HEAVEN** | Firebase Gabriel (walled base, chapel at its heart) | Forested hills with real terrain collision, a single valley from the north | The entire horde comes down one valley in huge numbers (2.4× waves, a mega-horde every wave, doubled garrison); the hills block your shots |
 
+Each of the six also has landmarks nothing else has, to navigate by and to give the ground a story:
+
+| AO | Landmarks |
+| --- | --- |
+| **HOMEFIELD** | Floodlight masts over the stadium car park, a fairground with a Ferris wheel and big top on the edge of town, a grain elevator out in the fields, a 230 m TV mast |
+| **ANVIL** | A mosque with a dome and two minarets, an oasis with a palm grove, a ruined fort on a crag, a column of burnt-out lorries beside the highway |
+| **TRIDENT** | A loaded container ship at the west berth, a tanker broken in two and burning offshore, an import lot of a thousand cars, a dry dock with a hull under a gantry crane, small craft adrift |
+| **GALLOWS** | A dam and powerhouse upstream, a power station with two cooling towers downstream, a fifth bridge collapsed into the river, barges and a capsized ferry |
+| **FROSTBITE** | A radome farm, a drilling derrick, three wind turbines, a survey ship locked in the ice, a crevasse field, the wreck of an aircraft that came in short |
+| **FOR GOD, FOR HEAVEN** | A 50 m white cross on the hill above the firebase, a graveyard outside the wire, fire towers on the ridges, a relay mast on the highest hill, a hamlet and church on the valley's shoulder |
+
 Every AO keeps the same rule: the infected walk straight lines toward the refuge, down corridors that buildings, water and terrain never block.
 
-The title screen groups the AOs by how many ways in they have. Besides the six above:
+The title screen groups the AOs by how many ways in they have. Besides the six above, eleven more, each
+a place of its own with its own refuge, layout and landmarks (`scripts/world_builder.gd`):
 
-| Category | AO | Built on | Paths |
+| Category | AO | Refuge | What it is |
 | --- | --- | --- | --- |
-| One path | **Needle**: one wide boulevard through downtown | Homefield | 1 |
-| One path | **Chute**: a single dry wadi through the rocks | Anvil | 1 |
-| 2–4 paths | **Pincer**: two arms of sand | Anvil | 2 |
-| 2–4 paths | **Twin Gates**: two ice roads through the station | Frostbite | 2 |
-| 2–4 paths | **Salt Flats**: three wide-open fans of salt pan | Anvil | 3 |
-| 2–4 paths | **Old Town**: four streets from the points of the compass | Homefield | 4 |
-| 5–7 paths | **Sprawl**: six evenly spaced suburban avenues | Homefield | 6 |
-| 8+ paths | **Starfall**: eight ice roads and four ice fields | Frostbite | 12 |
-| 8+ paths | **Gridlock**: twelve jammed streets | Homefield | 12 |
-| 8+ paths | **The Open**: ten sand wedges, every direction | Anvil | 10 |
+| One path | **Needle** | Meridian Tower | Downtown. One boulevard down a canyon of glass towers to a skyscraper in a walled plaza; toppled towers shut the other streets and an elevated railway crosses overhead |
+| One path | **Chute** | Fort Chute | Canyon country. A dry riverbed between two tiers of rock wall is the only way through, with mesas across the badlands and a stone fort at its mouth. The walls mask the riverbed from parts of the orbit |
+| 2–4 paths | **Pincer** | Delta Refinery | A refinery in the open desert: tank farm, columns, lit flare stacks, a pipeline out to a field of pumpjacks with some wells burning, and a workers' town |
+| 2–4 paths | **Twin Gates** | Halden Pass | A mountain pass. Ridges wall in one road, and the station has a wall and gate across it at each end |
+| 2–4 paths | **Salt Flats** | Helios One | A 110 m solar tower with a glowing head on a flat salt pan, concentric rings of mirrors round it, coloured brine ponds further out |
+| 2–4 paths | **Old Town** | The Citadel | A walled medieval town: star-cornered citadel and cathedral, pitched roofs inside a round town wall with four gates, orchards and farms outside |
+| 5–7 paths | **Causeway** | Fort Solace | **New.** A five-sided fort on an island in the middle of a lake. Five 450 m cable-stayed bridges are the only way over, each from a town on the shore. Missions can drop them |
+| 5–7 paths | **Sprawl** | Northgate Mall | The suburbs. A mall walled with lorries in a sea of car park, houses to the horizon, big-box stores and a ring road on stilts |
+| 8+ paths | **Starfall** | Tycho Observatory | An observatory on the floor of an impact crater. The rim is a ring of rock with a gap for every road, rays of ejecta run out across the ice, and one fragment is still hot |
+| 8+ paths | **Gridlock** | Grand Central | The middle of the city. A rail terminus with train sheds, three viaducts of stopped trains, and twelve streets of solid traffic |
+| 8+ paths | **The Open** | The Ziggurat | A stepped pyramid with a dig camp on its terraces, broken colonnades and a buried city round it, and open sand in every direction |
 
-The variants use their base AO's story, weather and look, with their own approaches.
+They keep their base AO's weather and sensor look. Causeway has its own campaign text; the other ten get
+theirs made from the refuge name and the briefing.
 
 ### Challenge: Smoke of Their Torment
 
@@ -493,7 +534,7 @@ description: the rows only have room for a line of it).
 | --- | --- |
 | M2HB | **API-T belt**: every sixth round is incendiary and leaves a small fire |
 | GAU-19 | **Steady spin**: the cone tightens through the burst, to a third of its width after 2 s |
-| M134 | **Suppression**: every eighth round knocks back what it does not kill |
+| M134 | **Suppression**: every sixth round pins what it does not kill: survivors within 5 m drop to half pace (never under 0.4 m/s) and stay where they are, so the crowd bunches up instead of scattering |
 | M197 | **Controlled burst**: the first 15 rounds of each trigger pull are pinpoint and hit twice as hard |
 | GAU-12 | **Hot barrels**: damage and blast grow with barrel heat, up to double just short of overheat |
 | M61 Vulcan | **Kill-cooled**: every kill sheds barrel heat |
@@ -593,6 +634,7 @@ Prices in RP. Each rung needs the one above it in the table. ★ marks the capst
 | 13 | Scattershot 40 | 16,000 | Eight shells a second, each bursting into ten bomblets |
 | 14 | Ripsaw blade launcher | 21,000 | Saw blades that skip 110 m through the crowd, six a second |
 | 15 | Dragon flame projector | 24,000 | Slugs of burning gel, twelve a second; what they land on keeps burning |
+| + | **Cryo projector** | 25,500 | Slugs of liquid nitrogen. Little damage, but every slug cuts everything within 6 m to under a third of its pace, again and again |
 | 16 | Pulse laser machine gun | 27,000 | Sixty light-speed bolts a second; no drop, no lead |
 | 17 | Thumper concussion cannon | 30,500 | A wall of air: kills little, throws everything within 22 m back the way it came |
 | 18 | Tesla arc projector | 34,000 | Ten bolts of lightning a second, each jumping through six more of them |
@@ -610,6 +652,7 @@ Prices in RP. Each rung needs the one above it in the table. ★ marks the capst
 | 2 | NTW-20 anti-materiel rifle | 800 | One 20 mm round a second, exactly where you put it; made for bosses |
 | 3 | Mk44 Bushmaster II 30 mm | 1,200 | The AC-130J's gun: 200 rpm proximity airburst |
 | 4 | L/70 Bofors 40 mm 3P | 2,400 | Belt-fed, 240 rpm, programmable proximity rounds |
+| + | **L/70 40 mm incendiary** | 3,200 | The same gun with zirconium shells: every one leaves a fire burning for six seconds |
 | 5 | M102 105 mm | 4,000 | THE gunship gun: 3–4 s shell flight, throws bodies |
 | 6 | AMOS 120 mm twin mortar | 5,200 | Four bombs per pull on four arcs, a 30 m pattern on the mark |
 | 7 | M102 105 mm + PGK | 6,500 | GPS-steered 105: lands within a metre of the crosshair |
@@ -637,6 +680,7 @@ Prices in RP. Each rung needs the one above it in the table. ★ marks the capst
 | 1 | GBU-39 SDB | 1,200 | 250 lb GPS glide bombs off the ramp |
 | 2 | GBU-12 Paveway II | 2,000 | 500 lb laser-guided. The workhorse |
 | 3 | GBU-53/B StormBreaker | 3,200 | Follows a moving target: the point-tracked infected, or the nearest one to the mark |
+| + | **BLU-119 sticky foam** | 3,800 | Barely kills, but glues everything within 60 m to a fifth of its pace. Four a sortie |
 | 4 | Lazy Dog darts | 4,500 | Kinetic dart rain over a block |
 | 5 | Mk-77 incendiary | 6,000 | 160 m strip of fire that kills what walks in while it's hot, then cools |
 | 6 | Thermite rain | 8,000 | 50 burning pellets across a block, each a small cooling fire |
@@ -650,7 +694,7 @@ Prices in RP. Each rung needs the one above it in the table. ★ marks the capst
 
 | # | System | RP | What makes it different |
 | --- | --- | --- | --- |
-| 1 | A-10C gun run (also G) | 1,500 | Strafes the column; BRRRT arrives after the impacts |
+| 1 | A-10C gun run (also G) | 1,500 | Strafes the column; BRRRT arrives after the impacts. A dashed line under the crosshair shows where the burst would go before you call it. Once called it turns green with a countdown, and the pilot follows the crowd you marked (any crowd within 85 m of the mark, up to 220 m from it) until he opens fire. The burst is walked 140 m |
 | 2 | M777 155 mm fire mission | 3,000 | 18 rounds from a battery 12 km away. "Shot, over" … "Splash, over" |
 | 3 | F-16 CAS two-ship | 4,800 | Two Vipers walk eight GBU-38s through your mark along the approach |
 | 4 | AH-64 Apache pair | 7,500 | Two Apaches hover over your mark for 45 s with chain guns and rockets |
@@ -663,8 +707,9 @@ Prices in RP. Each rung needs the one above it in the table. ★ marks the capst
 
 | # | System | RP | What makes it different |
 | --- | --- | --- | --- |
-| 1 | AHEL laser | 5,000 | Speed of light, no spread; sweep it; the capacitor drains and recharges |
+| 1 | AHEL laser | 5,000 | Speed of light, no spread; sweep it; the capacitor drains and recharges. An 8 m bubble of superheated air round the spot burns at a third of the beam's strength, and the ground it crosses stays alight for about 3.5 s |
 | 2 | High-power microwave | 8,000 | An invisible 30 m cone: hold it on a crowd and everything inside cooks |
+| + | **LRAD acoustic cannon** | 9,500 | A 26 m cone that hurts nothing and lets nothing through: everything in it is driven back up its road at 11 m/s |
 | 3 | EM railgun | 11,500 | Hold 1.2 s to charge; the slug ploughs a 260 m trench |
 | 4 | Die Glocke | 16,000 | A humming bell rises over your mark for 22 s and calls down chain lightning; steer it with the crosshair |
 | 5 | THOR rod | 22,000 | Orbital tungsten rod 8 s after designation |
@@ -1033,3 +1078,9 @@ place of `--stress`:
 | `--look` | The picture itself: both sensors wide, mid and close, at noon, with the sun low, and at night |
 | `--feel` | A crowd salted with volatiles and husks under guns, a 105 and a JDAM, both new bosses, a night TV blast and daylight close-ups |
 | `--tour` | A 20-second visual tour of one AO: the title, wide, an approach, the refuge, a town and a city block. Add `--tv` for the colour camera, `--noon` or `--night` to hold the clock, and `--day=N` to see the power grid as it is on day N |
+| `--tour --peek=x,z,fov;x,z,fov` | The tour looks at those spots instead (metres from the refuge, field of view in degrees) and saves one shot each: `<ao>_p0.png`, `<ao>_p1.png`, ... |
+| `--pin` | Checks the M134's suppression: spawns a knot of infected, pins them and prints how far any moved (must be 0) and their pace before and after |
+| `--strains2` | Plated, splitters and howlers: prints that small hits bounce, that mites come out, and the crowd's pace before and after a howl |
+| `--newguns` | The cryo projector, incendiary 40 mm, sticky foam and acoustic cannon, each on a crowd of its own, with the pace before and after |
+| `--hel` | The laser's burn bubble on a 400-strong crowd wider than the beam |
+| `--a10` | A gun run called on a column that keeps walking: prints the mark as the pilot follows it, and the kills |
