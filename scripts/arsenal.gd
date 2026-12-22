@@ -418,10 +418,10 @@ func _ready() -> void:
 			"r_kill": 32.0, "r_frag": 32.0, "dps": 2.4, "cap": 7.0, "recharge": 0.5, "charge": 7.0, "mv": 299792458.0,
 			"max": 100, "fx": 7, "ff": 0.0, "off": Vector3(0.0, -2.0, 4.0),
 			"desc": "An invisible 30 m cone of microwaves. Hold it on a crowd and everything inside cooks."}),
-		_w({"id": "lrad", "name": "LRAD ACOUSTIC CANNON", "short": "LRAD", "kind": "laser", "cat": 5, "tier": 5, "price": 9500, "hpm": true, "push": 11.0,
-			"r_kill": 26.0, "r_frag": 26.0, "dps": 0.04, "cap": 8.0, "recharge": 0.5, "charge": 8.0, "mv": 340.0,
+		_w({"id": "lrad", "name": "LRAD ACOUSTIC CANNON", "short": "LRAD", "kind": "laser", "cat": 5, "tier": 5, "price": 9500, "hpm": true, "push": 14.0, "daze": 0.6,
+			"r_kill": 34.0, "r_frag": 34.0, "dps": 0.45, "cap": 12.0, "recharge": 1.0, "charge": 12.0, "mv": 340.0,
 			"max": 100, "fx": 7, "ff": 0.0, "off": Vector3(0.0, -2.0, 4.0),
-			"desc": "A wall of sound. It barely hurts them, but everything in the cone is driven back up the road it came down, eleven metres a second."}),
+			"desc": "A 34 m wall of sound. Everything in it is driven back up its road at fourteen metres a second, comes out dazed at a stagger, and the weak ones do not come out."}),
 		# ---------------------------------------------------------------- STRATEGIC
 		_w({"id": "davy", "name": "M388 DAVY CROCKETT", "short": "M388", "kind": "davy", "cat": 6, "tier": 6, "price": 18000,
 			"mv": 300.0, "disp": 0.001, "r_kill": 220.0, "r_frag": 420.0, "dmg": 200.0, "fling": 30.0,
@@ -959,7 +959,7 @@ const SIG := {
 	"b52": ["ROLLING THUNDER", "Each bomb of the stick falls heavier than the last: the far end is half again as big."],
 	# experimental
 	"ahel": ["KILL-FED", "Every kill puts a little charge back. Sweep a thick crowd and it barely drains."],
-	"lrad": ["DRIVE THEM BACK", "Nothing in the cone can walk into it: the crowd is pushed back up its own road and stacks up for something heavier."],
+	"lrad": ["DRIVE THEM BACK", "Nothing in the cone can walk into it: the crowd is pushed back up its own road, and whatever lives through it stays dazed, walking at a stagger for the rest of the wave."],
 	"cryo": ["FLASH FREEZE", "Every slug cuts the pace of everything within 6 m to under a third, again and again, down to a crawl."],
 	"inc40": ["ZIRCONIUM", "Every shell leaves a fire burning for six seconds."],
 	"foam": ["STUCK FAST", "Everything within 60 m is slowed to a fifth of its pace, and stays bunched for the next bomb."],
@@ -2297,6 +2297,9 @@ func _update_laser(w: Dictionary, dt: float, want: bool) -> void:
 			w["push_t"] = float(w.get("push_t", 0.0)) + dt
 			if float(w["push_t"]) >= 0.15:
 				main.horde.rewind(dst, float(w["r_kill"]), float(w["push"]) * float(w["push_t"]))
+				if w.has("daze"):
+					# and it stays in their heads: they come out of it at a stagger
+					main.horde.pin(dst, float(w["r_kill"]), float(w["daze"]), 0.45)
 				w["push_t"] = 0.0
 		if w.has("bubble"):
 			# the air round the spot is on fire too: a bubble of heat that burns what the beam misses,

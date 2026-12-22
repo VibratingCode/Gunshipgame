@@ -1728,13 +1728,17 @@ func _menu(sz: Vector2, preflight: bool) -> void:
 	if in_prep:
 		var left := int(ceil(main.intermission))
 		title = "PREP  %d:%02d  //  %s" % [left / 60, left % 60, String(main.vehicle["name"])]
-	txt(Vector2(x0, y0 + 26), title, (WARN if int(ceil(main.intermission)) <= 15 else ACCENT) if in_prep else FG, 26, 0, font_b)
+	if main.armory_browse:
+		title = "ARMORY  //  BROWSE ONLY"
+	txt(Vector2(x0, y0 + 26), title, WARN if main.armory_browse else ((WARN if int(ceil(main.intermission)) <= 15 else ACCENT) if in_prep else FG), 26, 0, font_b)
 	txt(Vector2(x0 + w, y0 + 26), "%s RP" % commas(main.rp), GOOD, 26, 2, font_b)
 	txt(Vector2(x0 + w, y0 + 48), "%s  //  LIFETIME %s RP" % [String(main.rank_name()), commas(main.rp_total)], DIM, 13, 2)
 	var nslots: int = ars.slots()
 	var sub := "Choose up to %d systems. Once you launch, the loadout only changes in the two minutes between waves." % nslots
 	if not preflight:
 		sub = "Sortie paused. The horde waits for no one."
+	if main.armory_browse:
+		sub = "Wave in progress: look at anything, buy nothing. Purchases, restocks and loadout changes open when the wave is down."
 	if in_prep:
 		_forecast_line(Vector2(x0, y0 + 50), 13, 0)
 	else:

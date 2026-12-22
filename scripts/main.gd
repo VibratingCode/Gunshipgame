@@ -1595,7 +1595,10 @@ func _do_action(act: String) -> void:
 			menu_action("set:tv")
 		"armory":
 			if playing and not _between_waves() and mode == "gunship":
-				_locked("The armory opens when the wave is down. Fight with what you loaded.")
+				# mid-wave the catalogue opens to read, and nothing in it can be bought or swapped
+				if tac_open:
+					_set_tac(false)
+				open_armory(false, true)
 			elif playing:
 				if tac_open:
 					_set_tac(false)
@@ -2273,6 +2276,8 @@ func menu_action(act: String) -> void:
 	elif act.begins_with("tab:"):
 		armory_tab = int(act.substr(4))
 		sfx.play("switch", -10.0, 1.3)
+	elif armory_browse and (act.begins_with("buy:") or act.begins_with("upg:") or act.begins_with("restock:") or act == "restock_all" or act.begins_with("eq:")):
+		_browse_denied()
 	elif act.begins_with("buy:"):
 		buy(act.substr(4))
 	elif act.begins_with("upg:"):
@@ -2312,8 +2317,20 @@ func menu_action(act: String) -> void:
 			sfx.play("switch", -8.0, 0.7)
 
 
-func open_armory(after_wave: bool) -> void:
+## The armory was opened in the middle of a wave: look, don't touch.
+var armory_browse := false
+
+
+## A purchase or a loadout change asked for while the armory is only open to browse.
+func _browse_denied() -> void:
+	sfx.play("switch", -8.0, 0.7)
+	banner = "BROWSE ONLY  //  BUY WHEN THE WAVE IS DOWN"
+	banner_t = real_t
+
+
+func open_armory(after_wave: bool, browse := false) -> void:
 	state = State.ARMORY
+	armory_browse = browse
 	armory_after_wave = after_wave
 	armory_opens += 1
 	sfx.stop_all_guns()
@@ -2323,6 +2340,7 @@ func open_armory(after_wave: bool) -> void:
 
 func close_armory() -> void:
 	state = State.PLAYING
+	armory_browse = false
 	armory_after_wave = false
 	if not autotest:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -4313,6 +4331,11 @@ func _autotest_setup() -> void:
 			["aim", C, 7.0], ["crowd", C, 400, 40.0, 1.2], ["wait", 1.5], ["sel", "foam"], ["hold", 0.2], ["wait", 13.0], ["shot", "ng_foam"], ["pace", C, 70.0],
 			["aim", D, 6.0], ["crowd", D, 300, 16.0, 1.2], ["wait", 1.5], ["pace", D, 80.0], ["sel", "lrad"], ["hold", 4.0], ["shot", "ng_lrad"], ["pace", D, 120.0],
 			["quit"]]
+	elif "--browse" in OS.get_cmdline_user_args():
+		# the armory mid-wave: it opens, the tabs turn, and nothing can be bought, restocked or swapped
+		aq = [["aim", Vector3(250, 0, 0), 9.0], ["wait", 1.5], ["sel", "m134"], ["hold", 2.0], ["do", "armory"], ["wait", 0.3],
+			["menu", "tab:1"], ["menu", "restock_all"], ["menu", "buy:bofors"], ["menu", "eq:m134"], ["wait", 0.4], ["shot", "browse"],
+			["do", "armory"], ["wait", 0.3], ["menu", "tab:0"], ["quit"]]
 	elif "--pin" in OS.get_cmdline_user_args():
 		aq = [["wait", 1.0], ["pincheck"], ["wait", 0.5], ["pincheck"], ["quit"]]
 	elif "--dodge" in OS.get_cmdline_user_args():
@@ -4460,6 +4483,10 @@ func _autotest_trigger() -> bool:
 					pv += horde.z_v[i]
 					pr += horde.pos_of(i).length()
 				print("PACE n=%d mean_v=%.2f mean_range=%.0f alive=%d kills=%d" % [pi2.size(), pv / maxf(pi2.size(), 1), pr / maxf(pi2.size(), 1), horde.alive_count, kills])
+			"menu":
+				var rp0 := rp
+				menu_action(String(a[1]))
+				print("MENU %s state=%d browse=%s wave_active=%s rp %d -> %d" % [String(a[1]), state, armory_browse, wave_active, rp0, rp])
 			"pincheck":
 				# the M134's suppression: nothing may move, everything must slow
 				var pc := Vector3(-300, 0, 0)

@@ -36,8 +36,9 @@ Every sortie is framed by three choices, made in this order. The data is in `scr
    bosses +35%, x1.35 RP, **no free resupply between waves**) and Nightmare (hordes +70%, bosses +80% and
    one extra per boss wave, restocks cost 50% more, the airframe is never patched, x1.8 RP). Harder
    difficulties also tilt the wave events toward the harmful ones.
-3. **Loadout.** Once you launch, **the armory is shut while a wave is on**: no buying, no swapping, no paid
+3. **Loadout.** Once you launch, **the armory sells nothing while a wave is on**: no buying, no swapping, no paid
    restocks (racks still refill on their own timers). The A-10 quick call needs the Hawg aboard.
+   While a wave is on, B still opens the armory to **browse**: every tab, every ladder and every card can be read (the battle pauses), but buying, restocking and loadout changes are refused until the wave is down.
 
 Clear a wave and you pick a perk, then get **two minutes of prep**: the armory with a clock on it, and the
 forecast for the next wave (its size, whether it is a boss wave, and the event coming, except that a
@@ -709,7 +710,7 @@ Prices in RP. Each rung needs the one above it in the table. ★ marks the capst
 | --- | --- | --- | --- |
 | 1 | AHEL laser | 5,000 | Speed of light, no spread; sweep it; the capacitor drains and recharges. An 8 m bubble of superheated air round the spot burns at a third of the beam's strength, and the ground it crosses stays alight for about 3.5 s |
 | 2 | High-power microwave | 8,000 | An invisible 30 m cone: hold it on a crowd and everything inside cooks |
-| + | **LRAD acoustic cannon** | 9,500 | A 26 m cone that hurts nothing and lets nothing through: everything in it is driven back up its road at 11 m/s |
+| + | **LRAD acoustic cannon** | 9,500 | A 34 m cone of sound held for up to 12 s: everything in it is driven back up its road at 14 m/s, the weak die in a couple of seconds, and survivors stay dazed at a stagger |
 | 3 | EM railgun | 11,500 | Hold 1.2 s to charge; the slug ploughs a 260 m trench |
 | 4 | Die Glocke | 16,000 | A humming bell rises over your mark for 22 s and calls down chain lightning; steer it with the crosshair |
 | 5 | THOR rod | 22,000 | Orbital tungsten rod 8 s after designation |
@@ -1080,6 +1081,7 @@ place of `--stress`:
 | `--tour` | A 20-second visual tour of one AO: the title, wide, an approach, the refuge, a town and a city block. Add `--tv` for the colour camera, `--noon` or `--night` to hold the clock, and `--day=N` to see the power grid as it is on day N |
 | `--tour --peek=x,z,fov;x,z,fov` | The tour looks at those spots instead (metres from the refuge, field of view in degrees) and saves one shot each: `<ao>_p0.png`, `<ao>_p1.png`, ... |
 | `--pin` | Checks the M134's suppression: spawns a knot of infected, pins them and prints how far any moved (must be 0) and their pace before and after |
+| `--browse` | Opens the armory mid-wave and tries to restock, buy and swap: all three must be refused |
 | `--strains2` | Plated, splitters and howlers: prints that small hits bounce, that mites come out, and the crowd's pace before and after a howl |
 | `--newguns` | The cryo projector, incendiary 40 mm, sticky foam and acoustic cannon, each on a crowd of its own, with the pace before and after |
 | `--hel` | The laser's burn bubble on a 400-strong crowd wider than the beam |
