@@ -1,19 +1,61 @@
 # Gunship: Overwatch
 
-AC-130-style thermal gunship defence in Godot 4.7. You're the sensor operator of a gunship flying a
-left-hand orbit over the last safe zone in the city, a stadium. Tens of thousands of infected are
-walking toward it. You start with two machine guns. Every kill earns requisition points, which you spend climbing eight weapon
-ladders (78 systems, from twin .50s to a lunar strike, each rung unlocked by buying the one below it) and on
-permanent upgrades to the aircraft itself. After every wave you pick one of
-three roguelite perks for the rest of the sortie. Your career saves: what you buy is yours on every AO, forever.
+**You are the sensor operator of an AC-130 gunship, orbiting the last safe place in a dead city. Up to 80,000 infected are walking toward it. Hold them off.**
 
-Each AO is also a three-day campaign. The waves are broken up by jobs from the people on the ground below you,
-and the campaign ends in an evacuation flight you have to cover. Or switch seats and fly **CAS**: you're
-the A-10 pilot hand-flying close air support, and the gunship is flown by the AI.
+A thermal-camera horde defence game built in Godot 4.7. You start with two machine guns and work up through 82 weapon systems, from a twin .50 to a lunar strike, across 17 hand-built maps and two challenge maps.
+
+![A JDAM going off in a crowd on the thermal camera](docs/shot_jdam.jpg)
+
+| | |
+| --- | --- |
+| ![The thermal imager: a crowd on a city street](docs/shot_thermal.jpg) | ![The same fight on the colour TV camera](docs/shot_colour_tv.jpg) |
+| **Thermal imager.** White-hot, black-hot, ironbow or disco. | **Colour TV camera.** Every map in real colour under its own sun. |
+| ![The city at night on the colour camera](docs/shot_night.jpg) | ![A MOAB's shock ring crossing the city](docs/shot_moab.jpg) |
+| **A 24-hour clock.** Waves 4 and 5 of each day are fought in the dark. | **Big ordnance.** A MOAB's shock ring runs out about 730 m. |
+| ![AO Causeway: a fort on an island with five bridges](docs/shot_causeway.jpg) | ![AO Starfall: an observatory in an impact crater](docs/shot_starfall.jpg) |
+| **AO Causeway.** An island fort; five bridges are the only way in. | **AO Starfall.** An observatory on the floor of a crater. |
+| ![The title screen with the list of maps](docs/shot_title.jpg) | ![The armory in the prep between waves](docs/shot_armory.jpg) |
+| **Title screen.** The live map plays behind the menu. | **The armory.** Eight ladders, each bought rung by rung. |
+
+## What's in it
+
+- **A horde that is really that big.** Up to 80,000 infected alive at once, animated on the GPU, massing 1 to 3 km out and walking in at human pace.
+- **82 weapon systems on eight ladders:** guns, cannons, rockets and missiles, bombs, fire support, experimental, strategic and shenanigans. Each has a signature of its own, and each rung is unlocked by buying and qualifying on the one below.
+- **17 maps, each a different place:** a stadium in a gridded city, a prison on a river island, a fort in a lake reached by five bridges, an observatory in a crater, a walled medieval town, a solar tower on a salt pan and more. Two challenge maps on top.
+- **Two cameras.** A thermal imager with real thermal behaviour (bodies cool, shadows stay cold, dawn and dusk wash the picture out) and a daylight colour camera. Weather and a day and night cycle change what each can see.
+- **Roguelite sorties, permanent career.** Pick an aircraft (five of them), a difficulty and a loadout. Take one of three perks after every wave, from a pool of 61. Requisition, weapons and upgrades are kept for good.
+- **Eight zombie strains and six bosses**, plus four creatures that hold out at range and fight the aircraft itself.
+- **A war on the ground.** Rescues, convoys, medevacs, nests to demolish, danger-close calls, and a three-day campaign on every map that ends in an evacuation.
+- **CAS mode.** Swap seats and hand-fly an A-10 while the AI flies the gunship.
+- **Save and exit.** Leave a sortie from the pause menu and resume it from the title screen.
+- Keyboard and mouse or a controller, with rebindable keys. Every sound is synthesised; nothing is spoken.
+
+### Recently added
+
+- **Save and exit**, with RESUME RUN on the title screen.
+- **Path indicator:** weapons that work along a line (gun runs, bomb lanes, the railgun, the Boulder) draw that line on the ground before you fire.
+- **Lead diamond:** shows where a walking crowd will be when a slow round lands.
+- **Body contrast** (O / P): fade the horde into the thermal picture or make it stand out.
+- **Browse-only armory** during a wave: read everything, buy nothing.
+- **LRAD siren pod**, a full rework: a loudspeaker on a parachute that calls everything nearby to it, then blows.
+- **New strains** (plated, splitter and its mites, howler) and **new weapons** (cryo projector, incendiary 40 mm, sticky foam).
+- **No weapon pushes the horde around any more.** Crowd control is slows, stuns and pins.
+- **AO Causeway**, and every other map rebuilt as its own place.
+- A tidier controls table in the pause menu and the F1 help.
 
 ## Running it
 
-Double-click **Gunship Overwatch** on the desktop, or open this folder in Godot 4.7 and press **F5**.
+1. Install [Godot 4.7](https://godotengine.org/download) (the standard build; no .NET needed).
+2. Clone this repository, or download it as a ZIP and unpack it.
+3. Open the folder in Godot (import `project.godot`) and press **F5**.
+
+Your career is saved to `%APPDATA%\Godot\app_userdata\Gunship Overwatch\pilot.cfg` on Windows.
+
+## Contents
+
+[The sortie loop](#the-sortie-loop) · [Sensor](#sensor-ir-and-colour-tv) · [Strains](#strains) · [Areas of operations](#areas-of-operations) · [Controls](#controls) · [Career and the arsenal](#career-the-ladders-and-the-arsenal) · [Waves](#waves) · [Missions](#missions) · [Threats](#threats-the-ones-that-hold-out-at-range) · [Bosses](#bosses) · [CAS mode](#cas-mode-hawg-1-1) · [FPS mode (shelved)](#fps-mode-ranger-6-shelved) · [Automated test](#automated-test)
+
+The rest of this page is the manual.
 
 ## The sortie loop
 
@@ -37,8 +79,8 @@ Every sortie is framed by three choices, made in this order. The data is in `scr
    one extra per boss wave, restocks cost 50% more, the airframe is never patched, x1.8 RP). Harder
    difficulties also tilt the wave events toward the harmful ones.
 3. **Loadout.** Once you launch, **the armory sells nothing while a wave is on**: no buying, no swapping, no paid
-   restocks (racks still refill on their own timers). The A-10 quick call needs the Hawg aboard.
-   While a wave is on, B still opens the armory to **browse**: every tab, every ladder and every card can be read (the battle pauses), but buying, restocking and loadout changes are refused until the wave is down.
+   restocks (racks still refill on their own timers). B still opens it to **browse**: every tab, ladder and card
+   can be read while the battle pauses. The A-10 quick call needs the Hawg aboard.
 
 Clear a wave and you pick a perk, then get **two minutes of prep**: the armory with a clock on it, and the
 forecast for the next wave (its size, whether it is a boss wave, and the event coming, except that a
@@ -54,51 +96,6 @@ supply drop, militia muster, engineer airlift, depot hot loads, air bridge, unma
 moon, stampede, sensor icing, supply line cut, second front, brute column, aftershock, comms jammed, it
 brought a friend) and strange (powder keg, golden pinata, Saturday night, conga line, cold snap, molasses,
 the audit, the quiet).
-
-## FPS mode: Ranger 6
-
-> **Shelved for now.** FPS mode and its maps are still in the game but off the title screen. Launch with
-> `godot --path . -- --fps-enable` to get the menu entry, the G key and the ON FOOT maps back.
-
-**Fight on foot** (G on the title screen, or Deploy on an ON FOOT map) puts you on the ground out on the
-approach, a couple of hundred metres from where the horde masses, and the AI flies Spectre 2-1 overhead
-(`scripts/fps.gd`, weapon models in `scripts/gun_kit.gd`). It is the hard seat.
-
-- **They hunt you.** Anything that sees you leaves its line and comes for you, worked up to a jog (runners
-  to a sprint). Shooting, sprinting and driving carry further. Break line of sight for five seconds and
-  they give up and go back to the wall. Up to 240 can be on you at once.
-- **Two or three rounds to the body, one to the head.** Small arms barely scratch a boss.
-- **You don't heal.** Health creeps back to a third and stops. The rest is a **medkit** (H, 2.4 s with your
-  hands full) and **plates**, which soak 60% of a hit until they're gone. Go down and the sortie is over.
-- **Nothing is free.** You walk out with an M4, six magazines, one medkit and two fire missions. Kills pay
-  requisition, a cleared wave pays a bounty, and **B** at the Humvee or the supply crate opens the store:
-  ammunition, medkits, plates, fire missions, the **M870**, **M320** and **M249**, and a repair that brings
-  the Humvee to you. The world doesn't pause while you shop.
-- **The Humvee** (F to get in or out): 86 km/h down the lane, and it runs down what's in front of the
-  bumper, at a cost in speed and bodywork. Sit still in a crowd and they tear it apart; walls and bosses
-  wreck it. You can't shoot from the wheel.
-- The **designator** spends a fire mission: one 105 on the spot, and Spectre's 40 mm follows it in while
-  you keep painting. It refuses anything within 35 m of you and can be masked by buildings.
-- Wave sizes are cut to what a rifle and a gunship can hold, and 45 seconds separate waves (Enter calls
-  the next one early).
-- WASD move / drive, Shift sprint, Space jump / handbrake, LMB fire, RMB sights, wheel / 1-5 / Q E weapon,
-  R reload, H medkit, F Humvee, B supply, Tab map, X IR / TV. No controller support on foot yet.
-
-### Maps built for it
-
-The **ON FOOT** group in the AO list. Deploy on one and you go in on foot.
-
-- **AO Gauntlet**: one long street canyon to Checkpoint Zulu, with staggered concrete barriers and
-  sandbag positions to fall back through.
-- **AO Crossfire**: a checkpoint on a junction with three streets into it.
-- **AO Trenchline**: open ground in front of an outpost, three lines of HESCO with gaps in them, a
-  bunker on each you can get on top of.
-
-Each checkpoint has a fighting platform in every corner with a ramp up to it. FPS mode still works on
-every other AO: the horde's start line is pulled in to a few hundred metres there.
-
-`godot --path . --audio-driver Dummy -- --autotest --fps --ao=gauntlet` runs the store, the Humvee and
-every weapon; `--fps-guns` photographs each model side on, at the hip and down the sights.
 
 ## Title screen
 
@@ -200,7 +197,7 @@ real models (`MeshKit.munition`): noses, fins, wings, a cool casing and a hot mo
 
 ### Strains
 
-Two kinds change how you shoot:
+Five strains change how you shoot (and a splitter leaves a sixth behind, the mite):
 
 | Strain | From | On the sensor | What to do |
 | --- | --- | --- | --- |
@@ -247,7 +244,7 @@ a place of its own with its own refuge, layout and landmarks (`scripts/world_bui
 | 2–4 paths | **Twin Gates** | Halden Pass | A mountain pass. Ridges wall in one road, and the station has a wall and gate across it at each end |
 | 2–4 paths | **Salt Flats** | Helios One | A 110 m solar tower with a glowing head on a flat salt pan, concentric rings of mirrors round it, coloured brine ponds further out |
 | 2–4 paths | **Old Town** | The Citadel | A walled medieval town: star-cornered citadel and cathedral, pitched roofs inside a round town wall with four gates, orchards and farms outside |
-| 5–7 paths | **Causeway** | Fort Solace | **New.** A five-sided fort on an island in the middle of a lake. Five 450 m cable-stayed bridges are the only way over, each from a town on the shore. Missions can drop them |
+| 5–7 paths | **Causeway** | Fort Solace | A five-sided fort on an island in the middle of a lake. Five 450 m cable-stayed bridges are the only way over, each from a town on the shore. Missions can drop them |
 | 5–7 paths | **Sprawl** | Northgate Mall | The suburbs. A mall walled with lorries in a sea of car park, houses to the horizon, big-box stores and a ring road on stilts |
 | 8+ paths | **Starfall** | Tycho Observatory | An observatory on the floor of an impact crater. The rim is a ring of rock with a gap for every road, rays of ejecta run out across the ice, and one fragment is still hot |
 | 8+ paths | **Gridlock** | Grand Central | The middle of the city. A rail terminus with train sheds, three viaducts of stopped trains, and twelve streets of solid traffic |
@@ -435,7 +432,7 @@ of the orbit, red where it can't.
 - **Persistent career:** requisition (RP), lifetime RP, owned systems, your loadout, your pinned goal and
   your best wave on each AO are saved to `%APPDATA%\Godot\app_userdata\Gunship Overwatch\pilot.cfg`. They save on every
   purchase, every wave, every game over, and every 20 s in flight. Delete that file to start a new pilot.
-- **The ladders:** the 78 systems sit on eight ladders, one per armory tab, each running from the
+- **The ladders:** the 82 systems sit on eight ladders, one per armory tab, each running from the
   down-to-earth to the absurd. **You can only buy a rung once you own the one below it and have qualified
   on it** (see Mastery below). The next rung on each ladder pulses in the armory; everything above it says
   what it still needs, e.g. `NEEDS 150 / 250 KILLS WITH THE 7.62`. The last rung of
@@ -494,7 +491,7 @@ costs more than the last (base × level^1.6).
 
 Every time you clear a wave the battle freezes and you're offered **three perks**: click one or press 1–3.
 Press R to reroll the offer (400 RP, then 60% more each time). Perks last until the sortie ends and they
-stack, so taking Hardened Tips three times is +52% damage. There are 59 of them in three rarities,
+stack, so taking Hardened Tips three times is +52% damage. There are 61 of them in three rarities,
 including restock perks (Speedball, Haggler, Air Bridge, Black Market, Bottomless Racks):
 
 - **Common (70%)**, e.g. Hot Loads (+15% muzzle velocity), Sandbags (the walls slowly repair), Veteran Garrison,
@@ -534,7 +531,7 @@ mastery keeps everything it owns and counts as qualified on every rung it had al
 
 ### Signatures
 
-Every one of the 78 systems has one thing of its own. It shows under the weapon list in flight, and
+Every one of the 82 systems has one thing of its own. It shows under the weapon list in flight, and
 on the card that appears when you point at a system in the armory (which also carries the whole
 description: the rows only have room for a line of it).
 
@@ -551,6 +548,7 @@ description: the rows only have room for a line of it).
 | L/60 Bofors | **Clip closer**: the fourth round of each clip has a bigger blast and double damage |
 | Bushmaster | **Run-up**: hold the trigger and the rate climbs from 200 to 400 rounds a minute |
 | L/70 Bofors | **3P fuze**: on IMPACT it bursts over a crowd and punches into a boss on its own |
+| L/70 incendiary | **Zirconium**: every shell leaves a fire burning for six seconds |
 | M102 | **Crew rhythm**: a fresh trigger pull within 0.5 s of the ready tone (`FIRE NOW`) loads the next round 11% faster, stacking four times |
 | Hydra | **Mixed pod**: every fifth rocket is white phosphorus |
 | APKWS | **Precision pays**: a rocket that kills six or more is given back |
@@ -567,6 +565,7 @@ description: the rows only have room for a line of it).
 | Scattershot | **Patient loader**: the first shell after a pause carries twenty bomblets over a wider circle |
 | Ripsaw | **Return cut**: a blade that kills eight or more comes back down its track |
 | Dragon | **Line of fire**: every other slug leaves a burning patch |
+| Cryo projector | **Flash freeze**: every slug cuts the pace of everything within 6 m to under a third, again and again |
 | Pulse laser MG | **Dwell**: held on one spot, double damage and a wider burn after 1.5 s |
 | Thumper | **Concussion**: survivors in the dome are stunned where they stand and walk at a third of their pace |
 | Tesla | **The storm builds**: each half second on the trigger adds a jump, six up to twelve |
@@ -585,6 +584,7 @@ description: the rows only have room for a line of it).
 | Switchblade | **Patience**: each drone of the swarm hits 5% harder than the one before |
 | Tomahawk | **TLAM-D**: 24 bomblets scattered over the 75 m around the hit |
 | StormBreaker | **Buddy lase**: crosshair within 20 m of the impact makes the blast half again as wide |
+| Sticky foam | **Stuck fast**: everything within 60 m is slowed to a fifth of its pace and stays bunched for the next bomb |
 | Lazy Dog | **Terminal velocity**: released higher, the darts hit up to 60% harder |
 | Mk-77 | **Fed by the dead**: every kill in the fire extends it, up to double |
 | Thermite | **Burns through**: bosses take five times the heat |
@@ -602,6 +602,7 @@ description: the rows only have room for a line of it).
 | B-52 | **Rolling thunder**: each bomb heavier than the last, the far end half again as big |
 | AHEL | **Kill-fed**: every kill puts charge back |
 | HPM | **Cooks from inside**: three times the kill rate after four seconds held on |
+| LRAD siren pod | **Dinner bell**: it calls them off the wall too; anything already at the refuge within reach lets go and comes to the noise |
 | Railgun | **Primed bank**: a slug that kills thirty makes the next charge three times faster |
 | Die Glocke | **Resonance**: strikes twice as fast by the end |
 | THOR | **Aftershock**: a second, wider wave 1.5 s later |
@@ -621,7 +622,7 @@ description: the rows only have room for a line of it).
 
 ### The arsenal, ladder by ladder
 
-Prices in RP. Each rung needs the one above it in the table. ★ marks the capstone.
+Prices in RP. Each rung needs the one above it in the table. ★ marks the capstone; **+** marks the newest additions, which sit on the ladder at that point.
 
 **Guns** (you start with the first two)
 
@@ -890,7 +891,7 @@ the day-end repair).
 
 ## Wave events
 
-From wave 2, about four waves in ten come with a twist, announced on the radio and the banner:
+From wave 2, about two waves in three come with a twist, announced on the radio and the banner. There are 25; these are a few of them:
 
 | Event | What happens |
 | --- | --- |
@@ -951,6 +952,7 @@ down rather than dropping it outright.
   the front passes. A boss takes a huge hit instead of dropping outright, so a Colossus can walk out of
   one. A B61 within 1.1 km of the refuge costs it integrity.
 - Detonating near the refuge kills survivors.
+
 ## Flying
 
 Altitude, speed and orbit radius all affect the fight:
@@ -1044,6 +1046,51 @@ python tools/gen_sfx.py sfx nuke exp_huge
 
 To use real recordings instead, drop a file with the same name over the generated one.
 
+## FPS mode: Ranger 6 (shelved)
+
+> **Shelved for now.** FPS mode and its maps are still in the game but off the title screen. Launch with
+> `godot --path . -- --fps-enable` to get the menu entry, the G key and the ON FOOT maps back.
+
+**Fight on foot** (G on the title screen, or Deploy on an ON FOOT map) puts you on the ground out on the
+approach, a couple of hundred metres from where the horde masses, and the AI flies Spectre 2-1 overhead
+(`scripts/fps.gd`, weapon models in `scripts/gun_kit.gd`). It is the hard seat.
+
+- **They hunt you.** Anything that sees you leaves its line and comes for you, worked up to a jog (runners
+  to a sprint). Shooting, sprinting and driving carry further. Break line of sight for five seconds and
+  they give up and go back to the wall. Up to 240 can be on you at once.
+- **Two or three rounds to the body, one to the head.** Small arms barely scratch a boss.
+- **You don't heal.** Health creeps back to a third and stops. The rest is a **medkit** (H, 2.4 s with your
+  hands full) and **plates**, which soak 60% of a hit until they're gone. Go down and the sortie is over.
+- **Nothing is free.** You walk out with an M4, six magazines, one medkit and two fire missions. Kills pay
+  requisition, a cleared wave pays a bounty, and **B** at the Humvee or the supply crate opens the store:
+  ammunition, medkits, plates, fire missions, the **M870**, **M320** and **M249**, and a repair that brings
+  the Humvee to you. The world doesn't pause while you shop.
+- **The Humvee** (F to get in or out): 86 km/h down the lane, and it runs down what's in front of the
+  bumper, at a cost in speed and bodywork. Sit still in a crowd and they tear it apart; walls and bosses
+  wreck it. You can't shoot from the wheel.
+- The **designator** spends a fire mission: one 105 on the spot, and Spectre's 40 mm follows it in while
+  you keep painting. It refuses anything within 35 m of you and can be masked by buildings.
+- Wave sizes are cut to what a rifle and a gunship can hold, and 45 seconds separate waves (Enter calls
+  the next one early).
+- WASD move / drive, Shift sprint, Space jump / handbrake, LMB fire, RMB sights, wheel / 1-5 / Q E weapon,
+  R reload, H medkit, F Humvee, B supply, Tab map, X IR / TV. No controller support on foot yet.
+
+### Maps built for it
+
+The **ON FOOT** group in the AO list. Deploy on one and you go in on foot.
+
+- **AO Gauntlet**: one long street canyon to Checkpoint Zulu, with staggered concrete barriers and
+  sandbag positions to fall back through.
+- **AO Crossfire**: a checkpoint on a junction with three streets into it.
+- **AO Trenchline**: open ground in front of an outpost, three lines of HESCO with gaps in them, a
+  bunker on each you can get on top of.
+
+Each checkpoint has a fighting platform in every corner with a ramp up to it. FPS mode still works on
+every other AO: the horde's start line is pulled in to a few hundred metres there.
+
+`godot --path . --audio-driver Dummy -- --autotest --fps --ao=gauntlet` runs the store, the Humvee and
+every weapon; `--fps-guns` photographs each model side on, at the hip and down the sights.
+
 ## Dev switches
 
 - **Zombie farm** (title screen bottom-right, the pause menu, or **F9** in flight): keeps **10,000 dummies**
@@ -1062,12 +1109,12 @@ godot --path . --audio-driver Dummy -- --autotest --stress
 ```
 
 This runs a roughly 12-minute scripted session with 30,000 zombies plus two 2,500-strong mega-hordes. It maxes the refuge
-defences, takes colour-TV shots, and fires all 71
-systems one by one, spawns a Colossus and a Broodmother in view, opens the loadout, armory, perk screen and
+defences, takes colour-TV shots, and fires every
+system one by one, spawns a Colossus and a Broodmother in view, opens the loadout, armory, perk screen and
 aircraft tab, and saves screenshots to `user://autotest/`. It uses its own
 save file, so your career is untouched. Add `--quick` to test only the guns and the laser.
 
-Add `--ao=desert` (or `city`, `port`, `river`, `arctic`, `heaven`) to choose the AO. Other modes take the
+Add `--ao=desert` (or `city`, `port`, `river`, `arctic`, `heaven`, `isles`, `needle`, `chute`, `pincer`, `twingates`, `saltflats`, `oldtown`, `sprawl`, `starfall`, `gridlock`, `theopen`) to choose the AO. Other modes take the
 place of `--stress`:
 
 | Flag | What it runs |
@@ -1079,7 +1126,7 @@ place of `--stress`:
 | `--cas-land` | Just the FARP: a long final, the landing, hot pits and the takeoff |
 | `--mastery` | The unlock gate from a fresh career: the minigun refused, then bought once the GAU-19 has 100 kills; armory rows, unlock card and HUD mastery line |
 | `--sigs` | Fires each of the first 20 signature weapons into a crowd in turn (use with `--stress`) |
-| `--sigs2` | Fires the other 58 systems (51 signatures, 7 new weapons) in turn, with screenshots of the domes (use with `--stress`) |
+| `--sigs2` | Fires the rest of the arsenal in turn, with screenshots of the domes (use with `--stress`) |
 | `--threats` | Spawns a Bulwark, Hurler, Ashmaw and Screamer and fires at each (use with `--stress`) |
 | `--dodge` | A Hurler against a steady orbit, then against one that changes speed and height: prints each hit and miss (use with `--stress`) |
 | `--boom` | Explosions on their own: a 40 mm, a 105 and a JDAM side by side, on the TV at noon and on the IR |
@@ -1094,6 +1141,6 @@ place of `--stress`:
 | `--contrast` | Screenshots the same crowd at body contrast -3, 0 and +3 |
 | `--browse` | Opens the armory mid-wave and tries to restock, buy and swap: all three must be refused |
 | `--strains2` | Plated, splitters and howlers: prints that small hits bounce, that mites come out, and the crowd's pace before and after a howl |
-| `--newguns` | The cryo projector, incendiary 40 mm, sticky foam and acoustic cannon, each on a crowd of its own, with the pace before and after |
+| `--newguns` | The cryo projector, incendiary 40 mm, sticky foam and siren pod, each on a crowd of its own, with the pace before and after |
 | `--hel` | The laser's burn bubble on a 400-strong crowd wider than the beam |
 | `--a10` | A gun run called on a column that keeps walking: prints the mark as the pilot follows it, and the kills |
