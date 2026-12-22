@@ -559,7 +559,7 @@ description: the rows only have room for a line of it).
 | JAGM | **Fire and forget**: follows the crowd it was launched at, no laser needed |
 | GBU-39 SDB | **Focused lethality**: almost no damage to the refuge |
 | GBU-12 | **Laser guided**: steers in flight toward the crosshair |
-| JDAM | **Ground shock**: throws back everything left standing out to twice its blast |
+| JDAM | **Ground shock**: everything left standing out to twice its blast is knocked flat and gets up slow |
 | MK 19 | **Skip fuze**: every grenade skips once, a second smaller burst a few metres on |
 | Metal Storm | **Stacked volley**: 36 rounds in a tenth of a second, then 1.5 s to swap tubes |
 | EXACTO | **No wasted rounds**: a round with nothing to steer onto stays in the belt |
@@ -568,7 +568,7 @@ description: the rows only have room for a line of it).
 | Ripsaw | **Return cut**: a blade that kills eight or more comes back down its track |
 | Dragon | **Line of fire**: every other slug leaves a burning patch |
 | Pulse laser MG | **Dwell**: held on one spot, double damage and a wider burn after 1.5 s |
-| Thumper | **Knockback**: survivors in the dome are thrown 45 m back up their road |
+| Thumper | **Concussion**: survivors in the dome are stunned where they stand and walk at a third of their pace |
 | Tesla | **The storm builds**: each half second on the trigger adds a jump, six up to twelve |
 | Auric | **Gold rush**: the payout climbs from 4x to 8x over a four-second burst |
 | Chrono | **Echo**: a second later the hit happens again |
@@ -578,7 +578,7 @@ description: the rows only have room for a line of it).
 | NTW-20 | **One round, one problem**: 8x damage to a boss, and it goes on through the 30 m behind |
 | AMOS | **MRSI**: all four bombs of a pull land in the same instant |
 | 105 + PGK | **Registered**: each round into the same 30 m comes in 15% bigger, up to 60% |
-| Beehive | **Pinned**: survivors in the lane are driven back 15 m |
+| Beehive | **Pinned**: survivors in the lane go to ground and come on at half pace |
 | Willie Pete | **Stoke**: a round into a burning field feeds it and restarts its clock |
 | Plasma lance | **Star core**: the dome burns for eight seconds; double damage to bosses |
 | Micro-missiles | **No overkill**: a missile with nothing to chase goes back in the rack |
@@ -644,10 +644,10 @@ Prices in RP. Each rung needs the one above it in the table. ★ marks the capst
 | 15 | Dragon flame projector | 24,000 | Slugs of burning gel, twelve a second; what they land on keeps burning |
 | + | **Cryo projector** | 25,500 | Slugs of liquid nitrogen. Little damage, but every slug cuts everything within 6 m to under a third of its pace, again and again |
 | 16 | Pulse laser machine gun | 27,000 | Sixty light-speed bolts a second; no drop, no lead |
-| 17 | Thumper concussion cannon | 30,500 | A wall of air: kills little, throws everything within 22 m back the way it came |
+| 17 | Thumper concussion cannon | 30,500 | A wall of air: kills little, but everything within 22 m is stunned and gets up at a crawl |
 | 18 | Tesla arc projector | 34,000 | Ten bolts of lightning a second, each jumping through six more of them |
 | 19 | Auric Gatling | 42,000 | Turns them to gold: every kill pays 4× requisition |
-| 20 | Chrono cannon | 52,000 | Erases the heart of every hit and throws everything around it 450 m back up its path |
+| 20 | Chrono cannon | 52,000 | Erases the heart of every hit and slows everything around it to a quarter of its pace |
 | 21 | Graviton repeater | 64,000 | Five black holes a second; each eats the crowd around it, then collapses |
 | 22 | God's Gatling | 80,000 | An orbital tungsten gatling: twelve rods a second from space |
 | 23 ★ | Atomic Gatling | 100,000 | Four micro-nukes a second |

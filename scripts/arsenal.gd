@@ -498,10 +498,10 @@ func _ready() -> void:
 			"ff": 0.2, "snd": "exp_small", "vol": -8.0, "snd_every": 3,
 			"desc": "Gold-plated 30 mm that turns the infected to money: every kill pays four times the requisition."}),
 		_w({"id": "chrono", "name": "CHRONO CANNON", "short": "TIME", "kind": "auto", "cat": 0, "tier": 6,
-			"rate": 4.0, "mv": 1400.0, "disp": 0.001, "r_kill": 18.0, "r_frag": 18.0, "dmg": 0.0, "fling": 0.0, "rewind": 450.0, "kill_r": 7.0,
+			"rate": 4.0, "mv": 1400.0, "disp": 0.001, "r_kill": 18.0, "r_frag": 18.0, "dmg": 0.0, "fling": 0.0, "slow": 0.25, "kill_r": 7.0,
 			"max": 200, "reload": 6.0, "fx": 13, "tw": 0.3, "heat": 2.6, "streak": 0.06, "off": Vector3(2.0, -1.5, 5.0),
 			"ff": 0.0, "shot": "charge", "shot_vol": -6.0,
-			"desc": "Shears time: everything at the heart of the hit is erased, everything around it thrown 450 m back up its path."}),
+			"desc": "Shears time: everything at the heart of the hit is erased, and everything around it is left wading through seconds that last four times as long."}),
 		_w({"id": "graviton", "name": "GRAVITON REPEATER", "short": "GRAV", "kind": "auto", "cat": 0, "tier": 6,
 			"rate": 5.0, "mv": 900.0, "disp": 0.001, "r_kill": 14.0, "r_frag": 14.0, "dmg": 2.0, "fling": 12.0,
 			"well_t": 1.6, "grow": 0.5, "collapse_r": 12.0, "collapse_dmg": 40.0, "collapse_vol": -2.0, "collapse_fx": 1, "collapse_flash": 0.0,
@@ -608,10 +608,10 @@ func _ready() -> void:
 			"ff": 0.4, "shot": "rocket", "shot_vol": -18.0, "shot_every": 3,
 			"desc": "Slugs of liquid nitrogen. It kills little, but whatever it splashes all but stops where it stands."}),
 		_w({"id": "thumper", "name": "THUMPER CONCUSSION CANNON", "short": "THUMP", "kind": "auto", "cat": 0,
-			"rate": 2.0, "mv": 340.0, "disp": 0.001, "r_kill": 5.0, "r_frag": 9.0, "dmg": 4.0, "fling": 16.0, "knock": 45.0,
+			"rate": 2.0, "mv": 340.0, "disp": 0.001, "r_kill": 5.0, "r_frag": 9.0, "dmg": 4.0, "fling": 16.0, "stun": 0.3,
 			"max": 120, "reload": 7.0, "fx": 15, "tw": 0.5, "heat": 1.3, "streak": 0.05, "shape": 2.0, "off": Vector3(2.4, -1.0, 4.0),
 			"ff": 0.3, "shot": "breech", "shot_vol": -2.0, "snd": "exp_med", "vol": 0.0,
-			"desc": "A wall of air. It kills little, but everything within 22 m goes back the way it came."}),
+			"desc": "A wall of air. It kills little, but everything within 22 m is knocked senseless and gets up at a crawl."}),
 		_w({"id": "ntw", "name": "NTW-20 ANTI-MATERIEL RIFLE", "short": "NTW", "kind": "cannon", "cat": 1,
 			"mv": 1400.0, "disp": 0.0002, "r_kill": 1.4, "r_frag": 2.2, "dmg": 45.0, "fling": 8.0,
 			"max": 60, "interval": 1.1, "fx": 8, "tw": 0.09, "heat": 1.6, "streak": 0.03, "shape": 0.0, "off": Vector3(2.4, -0.9, 3.0), "ff": 0.05,
@@ -912,7 +912,7 @@ const SIG := {
 	"jagm": ["FIRE AND FORGET", "No laser needed: it follows the crowd you launched it at."],
 	"sdb": ["FOCUSED LETHALITY", "Almost no harm to the refuge: the one bomb you can drop danger close."],
 	"gbu12": ["LASER GUIDED", "Steers in flight: move the crosshair and the bomb follows it."],
-	"jdam": ["GROUND SHOCK", "Throws back everything left standing out to twice its blast."],
+	"jdam": ["GROUND SHOCK", "Everything left standing out to twice its blast is knocked flat and gets up slow."],
 	# guns
 	"mk19": ["SKIP FUZE", "Every grenade skips once: a second, smaller burst a few metres on."],
 	"metal": ["STACKED VOLLEY", "No moving parts: 36 rounds leave in a tenth of a second, then the tubes take a second and a half to swap."],
@@ -922,7 +922,7 @@ const SIG := {
 	"ripsaw": ["RETURN CUT", "A blade that kills eight or more comes back down its own track."],
 	"flame": ["LINE OF FIRE", "Every other slug leaves a burning patch. Drag the stream and you paint a wall of fire."],
 	"lasermg": ["DWELL", "Hold the bolts on one spot and they cook deeper: double damage, wider burn, after a second and a half."],
-	"thumper": ["KNOCKBACK", "Everything left alive inside the dome is thrown 45 m back up the road it came down."],
+	"thumper": ["CONCUSSION", "Everything left alive inside the dome is stunned where it stands and walks at a third of its pace."],
 	"tesla": ["THE STORM BUILDS", "Each half second on the trigger adds a jump to the chain, from six up to twelve."],
 	"auric": ["GOLD RUSH", "The payout climbs with the burst: four times at first, eight after four seconds on the trigger."],
 	"chrono": ["ECHO", "One second later, the hit happens again in the same place."],
@@ -933,7 +933,7 @@ const SIG := {
 	"ntw": ["ONE ROUND, ONE PROBLEM", "Eight times the damage to a boss, and it carries on through the 30 m behind what it hit."],
 	"amos": ["MRSI", "Multiple rounds, simultaneous impact: all four bombs of a pull land in the same instant."],
 	"pgk": ["REGISTERED", "Each round into the same 30 m as the last comes in 15% bigger, up to 60%."],
-	"beehive": ["PINNED", "What the darts do not kill they drive back: survivors in the lane lose 15 m."],
+	"beehive": ["PINNED", "What the darts do not kill goes to ground: survivors in the lane come on at half pace."],
 	"wp105": ["STOKE", "A round into a field that is still burning feeds it: hotter, and the clock starts again."],
 	"plasma": ["STAR CORE", "The dome keeps burning for eight seconds, and it takes its time with bosses: double damage."],
 	# rockets and missiles
@@ -1600,7 +1600,6 @@ func _update_gun(w: Dictionary, dt: float, want: bool) -> void:
 ## What this round carries besides itself: each gun's own trick.
 ##   disp/r/d  multipliers on dispersion, blast radius and damage
 ##   fire      [radius, dps, seconds] of fire left behind
-##   shove     metres the survivors are knocked back
 ##   pin       what the survivors' pace is cut to, where they stand
 ##   boss      damage multiplier against bosses
 ##   cool      barrel heat shed per kill
@@ -1942,7 +1941,8 @@ func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuz
 			_add_fire(ip, ip, 18.0, 6.0, 8.0, "plasma")
 			main.flash = maxf(main.flash, 0.18)
 		"thumper":
-			main.horde.rewind(ip, 22.0, float(w["knock"]))
+			# concussed where they stand: nothing is moved
+			main.horde.pin(ip, 22.0, float(w["stun"]), 0.3)
 		"tos_rkt":
 			_add_fire(ip, ip, 14.0, 3.0, 6.0, "tos")
 		"moab":
@@ -1990,12 +1990,11 @@ func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuz
 	var tnt := tnt_of(w)
 	var k: int = main.horde.blast(ip, rk, rf, float(w["dmg"]) * D * float(fm["dmg"]), float(w["fling"]) * float(fm["fling"]))
 	# The shock wave (the same ring the sensor shows): the inner three quarters of it kills
-	# whatever's standing in it, and the outer quarter only throws them back. Bosses ride it out.
+	# whatever's standing in it; past that it is only noise. Bosses ride it out.
 	if tnt > 0.0:
 		var rs := minf(33.0 * pow(tnt, 1.0 / 3.0), 2600.0)
 		var fl := clampf(maxf(float(w["fling"]), rs * 0.4), 4.0, 60.0)
 		k += main.horde.blast(ip, rs * 0.75, rs * 0.76, 1.0e6, fl, 0.0, INF, true)
-		main.horde.shove(ip, rs * 0.75, rs, maxf(rs * 0.15, 2.0))
 	var sc := clampf(float(w["r_frag"]) / 12.0, 0.3, 6.0)
 	match fuze:
 		"AIRBURST":
@@ -2021,8 +2020,6 @@ func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuz
 		if mod.has("frost") and randf() < 0.5:
 			# a puff of cold: dark on the thermal
 			main.fx.particle(false, ip + Vector3.UP * 0.8, Vector3(randf_range(-1, 1), 1.5, randf_range(-1, 1)), 1.6, 2.0, 6.0, 0.08, 0)
-	if mod.has("shove"):
-		main.horde.shove(ip, 0.0, 4.5, float(mod["shove"]))
 	if mod.has("cool") and k > 0:
 		w["temp"] = maxf(0.0, float(w["temp"]) - float(mod["cool"]) * k)
 	if not support:
@@ -2034,7 +2031,7 @@ func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuz
 					main.sfx.play("clip", -6.0, 1.6)
 					main.popups.append({"pos": ip + Vector3(0, 9, 0), "text": "ROCKET BACK", "t": main.real_t, "big": false, "k": 1})
 			"jdam":
-				main.horde.shove(ip, rf, rf * 2.0, 18.0)
+				main.horde.pin(ip, rf * 2.0, 0.4, 0.35)
 			"ntw":
 				# it does not stop at the first thing it meets
 				if dir != Vector3.ZERO:
@@ -2180,12 +2177,12 @@ func _chrono(ip: Vector3, w: Dictionary, echo := false) -> void:
 		var k0: int = main.horde.blast(ip, kr, kr * 1.4, 60.0 * main.stat("dmg"), 4.0)
 		main.add_kills(k0, ip, false)
 		credit(w, k0)
-	var n: int = main.horde.rewind(ip, float(w["r_kill"]) * R, float(w["rewind"]))
+	var n: int = main.horde.pin(ip, float(w["r_kill"]) * R, float(w["slow"]), 0.25)
 	main.fx.particle(true, ip + Vector3.UP, Vector3.ZERO, 0.35, 2.0, float(w["r_kill"]) * R * 2.4, 2.4, 4)
 	main.fx.particle(true, ip + Vector3.UP * 2.0, Vector3.ZERO, 0.12, 1.0, 9.0, 2.8, 0)
 	main.fx.decal(ip, float(w["r_kill"]) * R, 0.95, 0.3, 8.0)
 	if n > 0:
-		main.popups.append({"pos": ip + Vector3(0, 6, 0), "text": "-%d  REWOUND" % n, "t": main.real_t, "big": n >= 25})
+		main.popups.append({"pos": ip + Vector3(0, 6, 0), "text": "%d  SLOWED" % n, "t": main.real_t, "big": n >= 25})
 		main.sfx.play_at("charge", ip, main.cam.global_position, -6.0, 0.5)
 
 
@@ -2203,8 +2200,8 @@ func _beehive(ip: Vector3, w: Dictionary, dir: Vector3) -> void:
 		if k % 2 == 0:
 			main.fx.particle(false, land + Vector3.UP * 0.4, Vector3.UP * 1.5, randf_range(0.8, 1.4), 0.6, 2.0, 0.42, 2, 0.0, 1.0)
 	var k2: int = main.horde.line_blast(ip - dir * 15.0, ip + dir * 90.0, float(w["r_kill"]) + 1.5, float(w["dmg"]), float(w["fling"]), 0.85)
-	# pinned: whatever is still standing in the lane goes back the way it came
-	main.horde.rewind(ip + dir * 38.0, 52.0, 15.0)
+	# pinned: whatever is still standing in the lane goes to ground and comes on at half pace
+	main.horde.pin(ip + dir * 38.0, 52.0, 0.5, 0.4)
 	main.sfx.play_at("cluster", ip, main.cam.global_position, 2.0, 1.3)
 	main.on_impact(ip, w, k2, false)
 
@@ -2283,7 +2280,7 @@ func _update_laser(w: Dictionary, dt: float, want: bool) -> void:
 		var cook := 1.0
 		if w.has("hpm"):
 			# cooks from inside: the longer it is held on, the faster it kills
-			cook = 1.0 if w.has("push") else 1.0 + minf(float(w["on_t"]) * 0.5, 2.0)
+			cook = 1.0 + minf(float(w["on_t"]) * 0.5, 2.0)
 			# microwaves are invisible: only the ground ring where the cone lands shimmers
 			beam_node.visible = false
 			if randf() < dt * 8.0:
@@ -2298,12 +2295,6 @@ func _update_laser(w: Dictionary, dt: float, want: bool) -> void:
 			beam_pitch = 1.0
 		beam_on = true
 		var k: int = main.horde.line_blast(dst, dst, float(w["r_kill"]), float(w["dps"]) * dt * cook, 1.5)
-		if w.has("push"):
-			# driven back up the road, in steps short enough to look like a shove
-			w["push_t"] = float(w.get("push_t", 0.0)) + dt
-			if float(w["push_t"]) >= 0.15:
-				main.horde.rewind(dst, float(w["r_kill"]), float(w["push"]) * float(w["push_t"]))
-				w["push_t"] = 0.0
 		if w.has("bubble"):
 			# the air round the spot is on fire too: a bubble of heat that burns what the beam misses,
 			# and the ground it has crossed keeps burning for a few seconds
