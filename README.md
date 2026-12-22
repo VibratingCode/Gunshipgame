@@ -318,10 +318,17 @@ your rank) and your best wave.
 | Shift / Ctrl | Climb / descend (1,500–11,800 ft) |
 | A / D | Tighten / widen the orbit (limited to 45° of bank) |
 | F | Palette: white-hot / black-hot / ironbow false colour / DISCO |
+| O / P (LB + D-pad left / right) | Body contrast down / up: seven steps (-3 to +3) that fade the horde into the thermal picture or make it stand out. Saved with your settings |
 | X | Sensor: the IR imager or the daylight colour TV camera |
 | [ ] | Mouse sensitivity |
 | Esc | Pause and settings: sensitivity, invert Y, volume, palette, dev farm, reset progress (saved with your career) |
 | F9 | Dev: zombie farm on/off (see Dev switches) |
+
+**Lead diamond.** With a slow round selected (1.2 s or more to land) and a walking crowd under the crosshair, a green diamond marks where that crowd will be when the round arrives. Put the crosshair on the diamond. It hides while a point track is leading for you.
+
+**Save and exit.** The pause menu has SAVE AND EXIT (gunship sorties, not Iron Torment). The title screen then shows RESUME RUN with the AO and the next wave. A run is saved as it stood when the current wave began, so resuming opens in the prep before that wave, and anything earned or lost inside an unfinished wave is not kept. Resuming uses the save up.
+
+**Path indicator.** Weapons that work along a line draw it on the ground before you fire: a bar where the effect starts, dashes along it and an arrowhead where it ends. It covers the Beehive lane, the NTW-20's punch-through, Mk-77 napalm, the F-16 two-ship's two bomb lanes, both railgun trenches, the Boulder's roll, the Tomahawk's final approach and the B-52's carpet (the A-10 has its own line). It dims while the weapon is reloading or empty.
 
 ## Standoff
 
@@ -710,7 +717,7 @@ Prices in RP. Each rung needs the one above it in the table. ★ marks the capst
 | --- | --- | --- | --- |
 | 1 | AHEL laser | 5,000 | Speed of light, no spread; sweep it; the capacitor drains and recharges. An 8 m bubble of superheated air round the spot burns at a third of the beam's strength, and the ground it crosses stays alight for about 3.5 s |
 | 2 | High-power microwave | 8,000 | An invisible 30 m cone: hold it on a crowd and everything inside cooks |
-| + | **LRAD acoustic cannon** | 9,500 | A 34 m cone of sound held for up to 12 s: everything in it is driven back up its road at 14 m/s, the weak die in a couple of seconds, and survivors stay dazed at a stagger |
+| + | **LRAD siren pod** | 9,500 | A loudspeaker on a parachute (3 aboard). For 14 s everything within 75 m, including anything already at the wall, leaves its path and runs to it; then the pod blows (18 m) and survivors turn back for the refuge |
 | 3 | EM railgun | 11,500 | Hold 1.2 s to charge; the slug ploughs a 260 m trench |
 | 4 | Die Glocke | 16,000 | A humming bell rises over your mark for 22 s and calls down chain lightning; steer it with the crosshair |
 | 5 | THOR rod | 22,000 | Orbital tungsten rod 8 s after designation |
@@ -1081,6 +1088,10 @@ place of `--stress`:
 | `--tour` | A 20-second visual tour of one AO: the title, wide, an approach, the refuge, a town and a city block. Add `--tv` for the colour camera, `--noon` or `--night` to hold the clock, and `--day=N` to see the power grid as it is on day N |
 | `--tour --peek=x,z,fov;x,z,fov` | The tour looks at those spots instead (metres from the refuge, field of view in degrees) and saves one shot each: `<ao>_p0.png`, `<ao>_p1.png`, ... |
 | `--pin` | Checks the M134's suppression: spawns a knot of infected, pins them and prints how far any moved (must be 0) and their pace before and after |
+| `--qol` | Screenshots the lead diamond, plated and splitter deaths, the browse-only armory and the pause-menu controls table |
+| `--saverun` | Saves a run mid-wave, reloads, resumes it and checks it comes back in the prep before that wave |
+| `--paths` | Screenshots the path indicator of every weapon that lays its effect along a line |
+| `--contrast` | Screenshots the same crowd at body contrast -3, 0 and +3 |
 | `--browse` | Opens the armory mid-wave and tries to restock, buy and swap: all three must be refused |
 | `--strains2` | Plated, splitters and howlers: prints that small hits bounce, that mites come out, and the crowd's pace before and after a howl |
 | `--newguns` | The cryo projector, incendiary 40 mm, sticky foam and acoustic cannon, each on a crowd of its own, with the pace before and after |

@@ -107,6 +107,7 @@ const PLATE := 0.6
 const HOWL_R := 28.0
 var split_events: Array = []      # [time, position, arrive radius]
 var howl_events: Array = []       # positions, this frame
+var deaths: Array = []            # [position, type] of plated and splitters killed; whoever plays them clears it
 var howls: Array = []             # positions, for whoever wants to play the sound; they clear it
 var husk_alive := 0
 
@@ -956,6 +957,8 @@ func _kill_with(i: int, p: Vector2, vel: Vector3) -> void:
 		arrived_weight -= w
 		var sec := sector_of(p.x, p.y)
 		sector_w[sec] = maxf(0.0, sector_w[sec] - w)
+	if (z_type[i] == PLATED or z_type[i] == SPLITTER) and deaths.size() < 12:
+		deaths.append([Vector3(p.x, 0.0, p.y), z_type[i]])
 	if z_type[i] == BOSS:
 		hold.erase(i)
 		_boss_down(i, p)

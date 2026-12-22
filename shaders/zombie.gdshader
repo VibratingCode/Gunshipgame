@@ -10,6 +10,9 @@ render_mode unshaded, cull_disabled;
 // UV.x tags body parts: 0/1 legs, 2 torso, 3 head, 4 arms.
 
 varying float vheat;
+varying float vamb;
+// the operator's body-contrast trim: how far a body's heat is stretched from the ground it stands on
+global uniform float body_gain;
 varying vec3 vcol;
 varying vec3 wn;
 varying vec3 wp;
@@ -244,6 +247,7 @@ void vertex() {
 	vheat += carrier * torso * (0.08 + 0.1 * sin(sim_time * 3.1 + VERTEX.y * 6.0 + VERTEX.x * 4.0)) + charger * 0.07;
 	// husks: long dead and stone cold, a few degrees off the ground they walk on. The IR barely sees them.
 	float amb = ao_style > 3.5 && ao_style < 4.5 ? 0.12 : (ao_style > 0.5 && ao_style < 1.5 ? 0.21 : 0.29);
+	vamb = amb;
 	vheat = mix(vheat, amb + 0.045 + headp * 0.02 + 0.012 * sin(sim_time * 3.0 + seed * 40.0), husk);
 	// a Hurler's sack is the hottest thing on it; a Screamer's head flickers; an Ashmaw is colder than the street
 	vheat += hurler * torso * (0.2 + 0.15 * sin(sim_time * 1.7 + seed * 20.0)) + screamer * headp * (0.25 + 0.2 * sin(sim_time * 9.0)) + bulwark * 0.03;
@@ -285,5 +289,5 @@ void vertex() {
 
 void fragment() {
 	// a little form on the thermal too: tops of heads and shoulders read a touch hotter than flanks
-	ALBEDO = sensor_out_at(vheat * (0.955 + 0.06 * wn.y), vcol, wn, length(VERTEX), wp);
+	ALBEDO = sensor_out_at(vamb + (vheat * (0.955 + 0.06 * wn.y) - vamb) * body_gain, vcol, wn, length(VERTEX), wp);
 }

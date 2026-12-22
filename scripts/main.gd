@@ -158,6 +158,7 @@ const DEFAULT_KEYS := {
 	"reload": KEY_R, "a10": KEY_G, "armory": KEY_B, "track": KEY_T, "orbit_here": KEY_C,
 	"orbit_home": KEY_H, "tac_map": KEY_TAB, "zoom": KEY_Z, "palette": KEY_F, "sensor": KEY_X,
 	"declutter": KEY_V, "time_slower": KEY_COMMA, "time_faster": KEY_PERIOD, "fuze": KEY_Y,
+	"contrast_down": KEY_O, "contrast_up": KEY_P,
 }
 const KEY_LABELS := {
 	"throttle_up": "THROTTLE UP", "throttle_down": "THROTTLE DOWN", "climb": "CLIMB", "descend": "DESCEND",
@@ -165,6 +166,7 @@ const KEY_LABELS := {
 	"reload": "RELOAD / RESTOCK", "a10": "A-10 GUN RUN", "armory": "ARMORY", "track": "POINT TRACK", "orbit_here": "ORBIT OVER SENSOR",
 	"orbit_home": "ORBIT HOME", "tac_map": "TACTICAL MAP", "zoom": "ZOOM STEP", "palette": "IR PALETTE", "sensor": "IR / TV",
 	"declutter": "HUD DECLUTTER", "time_slower": "TIME SLOWER", "time_faster": "TIME FASTER", "fuze": "FUZE MODE",
+	"contrast_down": "BODY CONTRAST -", "contrast_up": "BODY CONTRAST +",
 }
 var keys := DEFAULT_KEYS.duplicate()
 # what each action is on a controller. The chords are LB held with a face button.
@@ -174,6 +176,7 @@ const PAD_LABELS := {
 	"reload": "X", "a10": "LB + A", "armory": "BACK", "track": "A", "orbit_here": "L3",
 	"orbit_home": "R3", "tac_map": "Y", "zoom": "B", "palette": "LB + B", "sensor": "LB + Y",
 	"declutter": "LB + BACK", "time_slower": "D-PAD LEFT", "time_faster": "D-PAD RIGHT", "fuze": "LB + X",
+	"contrast_down": "LB + D-PAD LEFT", "contrast_up": "LB + D-PAD RIGHT",
 }
 # the controls screen and the help: -1 follows whether a controller is plugged in, 0 keyboard, 1 controller
 var controls_pad := -1
@@ -427,6 +430,9 @@ func _ready() -> void:
 		for k in (4 if world.has("spawn_r") else 26):
 			_spawn_clump(corridors[randi() % corridors.size()], randi_range(30, 90))
 	sfx.start_engine()
+	if Engine.has_meta("resume_run"):
+		Engine.remove_meta("resume_run")
+		resume_run.call_deferred()
 	if autotest and "--tour" in OS.get_cmdline_user_args():
 		return
 	if autotest:
@@ -578,6 +584,7 @@ func load_pilot() -> void:
 		if vol_bus.has(b):
 			vol_bus[b] = clampf(float(vb[b]), 0.0, 1.0)
 	palette = int(cf.get_value("settings", "palette", palette))
+	set_body_contrast(int(cf.get_value("settings", "body_contrast", 0)))
 	dev_farm = bool(cf.get_value("settings", "dev_farm", dev_farm))
 	tv_mode = bool(cf.get_value("settings", "tv_mode", tv_mode))
 	fullscreen = bool(cf.get_value("settings", "fullscreen", fullscreen))
@@ -635,6 +642,7 @@ func save_pilot() -> void:
 	cf.set_value("settings", "volume", volume)
 	cf.set_value("settings", "vol_bus", vol_bus)
 	cf.set_value("settings", "palette", palette)
+	cf.set_value("settings", "body_contrast", body_contrast)
 	cf.set_value("settings", "dev_farm", dev_farm)
 	cf.set_value("settings", "tv_mode", tv_mode)
 	cf.set_value("settings", "fullscreen", fullscreen)
@@ -1579,6 +1587,10 @@ func _do_action(act: String) -> void:
 		"palette":
 			palette = (palette + 1) % PALETTES.size()
 			sfx.play("switch", -8.0, 1.2)
+		"contrast_up":
+			set_body_contrast(body_contrast + 1, true)
+		"contrast_down":
+			set_body_contrast(body_contrast - 1, true)
 		"reload":
 			# guns reload for free; anything else is a paid restock of the selected system
 			var cur_w: Dictionary = arsenal.current()
@@ -1803,6 +1815,9 @@ func _joy_button(b: JoyButton) -> void:
 				armory_tab = posmod(armory_tab - 1, arsenal.CATS.size() + 2)
 			elif state == State.TITLE:
 				set_ao(String(aos()[posmod(ao_index() - 1, aos().size())]["id"]))
+			elif playing and lb_held and mode == "gunship":
+				lb_used = true
+				_do_action("contrast_down")
 			elif playing:
 				cycle_time(-1)
 		JOY_BUTTON_DPAD_RIGHT:
@@ -1814,6 +1829,9 @@ func _joy_button(b: JoyButton) -> void:
 				armory_tab = posmod(armory_tab + 1, arsenal.CATS.size() + 2)
 			elif state == State.TITLE:
 				set_ao(String(aos()[posmod(ao_index() + 1, aos().size())]["id"]))
+			elif playing and lb_held and mode == "gunship":
+				lb_used = true
+				_do_action("contrast_up")
 			elif playing:
 				cycle_time(1)
 		JOY_BUTTON_DPAD_UP:
@@ -1879,6 +1897,127 @@ func _pause() -> void:
 	tac_open = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	sfx.stop_all_guns()
+
+
+# ---------------------------------------------------------------- save and exit
+## A sortie put down to be picked up later. It is always saved as it stood when the wave in
+## progress began (or as it stands now, between waves), so a resumed run opens in the prep
+## before that wave: nothing earned or lost inside an unfinished wave comes along.
+var run_snap: Dictionary = {}
+
+
+func _run_path() -> String:
+	return "user://run_test.cfg" if autotest else "user://run.cfg"
+
+
+func _run_state() -> Dictionary:
+	var ammo := {}
+	for w in arsenal.weapons:
+		if w["owned"] and w.has("ammo"):
+			ammo[String(w["id"])] = int(w["ammo"])
+	return {"ao": ao_id, "ao_name": String(world["name"]), "vehicle": String(vehicle["id"]), "difficulty": String(difficulty["id"]),
+		"wave": wave, "rp": rp, "rp_total": rp_total, "kills": kills, "integrity": integrity, "population": population,
+		"perks": perks_taken.duplicate(), "reroll": reroll_cost, "next_event": next_event, "day_clock": day_clock,
+		"loadout": arsenal.loadout.duplicate(), "ammo": ammo, "growth": int(defences.growth_days)}
+
+
+func can_save_run() -> bool:
+	return mode == "gunship" and not iron and state != State.OVER
+
+
+## The saved sortie, or {} if there is none.
+func saved_run() -> Dictionary:
+	var cf := ConfigFile.new()
+	if cf.load(_run_path()) != OK:
+		return {}
+	return cf.get_value("run", "state", {})
+
+
+## The title screen asks every frame: read the file once.
+var _saved_cache = null
+func saved_run_cached() -> Dictionary:
+	if _saved_cache == null:
+		_saved_cache = saved_run()
+	return _saved_cache
+
+
+func save_and_exit() -> void:
+	if not can_save_run():
+		return
+	var s: Dictionary = run_snap if (wave_active and not run_snap.is_empty()) else _run_state()
+	# what the unfinished wave paid goes back: it will be fought again
+	rp = int(s["rp"])
+	rp_total = int(s["rp_total"])
+	wave = int(s["wave"])
+	var cf := ConfigFile.new()
+	cf.set_value("run", "state", s)
+	cf.save(_run_path())
+	menu_panel = ""
+	save_pilot()
+	get_tree().reload_current_scene()
+
+
+func resume_run() -> void:
+	var s := saved_run()
+	if s.is_empty():
+		return
+	if String(s["ao"]) != ao_id:
+		# another AO: load it, and pick the run up as soon as it is built
+		Engine.set_meta("ao", String(s["ao"]))
+		Engine.set_meta("resume_run", true)
+		get_tree().reload_current_scene()
+		return
+	_apply_run(s)
+
+
+func _apply_run(s: Dictionary) -> void:
+	for i in Campaign.VEHICLES.size():
+		if Campaign.VEHICLES[i]["id"] == String(s["vehicle"]):
+			sel_vehicle = i
+	for i in Campaign.DIFFICULTIES.size():
+		if Campaign.DIFFICULTIES[i]["id"] == String(s["difficulty"]):
+			sel_diff = i
+	_apply_vehicle(Campaign.VEHICLES[sel_vehicle])
+	difficulty = Campaign.DIFFICULTIES[sel_diff]
+	var lo: Array = []
+	for id in s["loadout"]:
+		var w: Dictionary = arsenal.by_id(String(id))
+		if not w.is_empty() and w["owned"] and arsenal.fits(w) and lo.size() < arsenal.slots() and not String(id) in lo:
+			lo.append(String(id))
+	if not lo.is_empty():
+		arsenal.loadout = lo
+		arsenal.cur = 0
+	perks_taken = (s["perks"] as Array).duplicate()
+	reroll_cost = int(s["reroll"])
+	recalc_stats()
+	wave = int(s["wave"])
+	rp = int(s["rp"])
+	rp_total = int(s["rp_total"])
+	kills = int(s["kills"])
+	integrity = float(s["integrity"])
+	population = int(s["population"])
+	next_event = String(s["next_event"])
+	day_clock = float(s["day_clock"])
+	var ammo: Dictionary = s["ammo"]
+	for id in ammo:
+		var w: Dictionary = arsenal.by_id(String(id))
+		if not w.is_empty() and w.has("ammo"):
+			w["ammo"] = mini(int(ammo[id]), arsenal.cap_of(w))
+	if int(s["growth"]) > 0:
+		defences.growth_days = int(s["growth"])
+		defences.layout = ""
+		defences.rebuild()
+	run_snap = {}
+	DirAccess.remove_absolute(_run_path())
+	state = State.PLAYING
+	if not autotest:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	radio("TOC", "Spectre two-one, Overwatch. Welcome back to %s. Picking up where you left it: wave %d is next." % [String(world["name"]), wave + 1])
+	if wave > 0:
+		_begin_prep()
+	else:
+		intermission = 3.0
+	save_pilot()
 
 
 func _resume() -> void:
@@ -2125,6 +2264,8 @@ func _title_click(pick: String) -> void:
 			# clicked in the list: keep it scrolled where it is across the reload
 			Engine.set_meta("ao_scroll", hud.ao_scroll_now)
 			set_ao(pick.substr(3))
+	elif pick == "menu:resume":
+		resume_run()
 	elif pick == "menu:deploy":
 		if fps_enabled and bool(world.get("fps", false)) and not iron:
 			# these AOs are built for it
@@ -2177,6 +2318,8 @@ func menu_action(act: String) -> void:
 			sfx.play("switch", -10.0, 1.3)
 	elif act == "resume":
 		_resume()
+	elif act == "save_exit":
+		save_and_exit()
 	elif act == "menu:settings":
 		menu_panel = "settings"
 		sfx.play("switch", -6.0, 1.1)
@@ -2534,6 +2677,7 @@ func buy_restock_all() -> void:
 
 # ---------------------------------------------------------------- waves
 func _begin_wave() -> void:
+	run_snap = _run_state()
 	wave += 1
 	prep = false
 	wave_kills0 = kills
@@ -2824,6 +2968,20 @@ func _update_sky(delta: float, dt: float) -> void:
 	RenderingServer.global_shader_parameter_set("haze_dist", float(world["haze_dist"]) * float(wx["ir"]))
 	if env and tv_mode:
 		env.background_color = Color(sky.x, sky.y, sky.z)
+
+
+## The sensor operator's body-contrast trim, -3 to +3: how far a body's heat is stretched away
+## from the ground it stands on. Up makes the horde stand out, down sinks it into the scene.
+var body_contrast := 0
+func set_body_contrast(n: int, say := false) -> void:
+	var was := body_contrast
+	body_contrast = clampi(n, -3, 3)
+	var g := 1.0 + body_contrast * (0.35 if body_contrast > 0 else 0.2)
+	RenderingServer.global_shader_parameter_set("body_gain", g)
+	if say:
+		sfx.play("switch", -8.0, 1.0 + 0.08 * body_contrast if body_contrast != was else 0.7)
+		banner = "BODY CONTRAST  %+d" % body_contrast if body_contrast != 0 else "BODY CONTRAST  NORMAL"
+		banner_t = real_t
 
 
 ## Thermal crossover: around dawn and dusk everything sits at the same temperature and the IR
@@ -3762,6 +3920,23 @@ func _process(delta: float) -> void:
 	for hw: Vector3 in horde.howls:
 		sfx.play_at("charge", hw, cam.global_position, 4.0, 1.7)
 	horde.howls.clear()
+	# plate rings and throws sparks when it goes down; a splitter bursts wet
+	var loud := 0
+	for dz: Array in horde.deaths:
+		var dp: Vector3 = dz[0]
+		if int(dz[1]) == horde.PLATED:
+			for k in 5:
+				fx.particle(true, dp + Vector3.UP * 1.2, Vector3(randf_range(-1, 1), randf_range(0.6, 1.6), randf_range(-1, 1)).normalized() * randf_range(8, 18), 0.45, 0.3, 0.15, 1.5, 3, 1.0, 0.5)
+			fx.dirt(dp, 3, 5.0, 0.35)
+			if loud < 3:
+				sfx.play_at("clip", dp, cam.global_position, 2.0, randf_range(0.5, 0.65))
+		else:
+			fx.dome(dp, 0.8, 4.5, 0.35, 0.95, 3)
+			fx.particle(true, dp + Vector3.UP * 0.4, Vector3.ZERO, 0.4, 1.5, 9.0, 1.0, 4)
+			if loud < 3:
+				sfx.play_at("cluster", dp, cam.global_position, -4.0, randf_range(1.9, 2.3))
+		loud += 1
+	horde.deaths.clear()
 	prof_horde += Time.get_ticks_usec() - us
 	add_kills(horde.take_rad_kills(), horde.rad_center, false)
 	_update_track()
@@ -4329,8 +4504,38 @@ func _autotest_setup() -> void:
 			["aim", A, 5.0], ["crowd", A, 250, 14.0, 1.2], ["wait", 1.5], ["pace", A, 40.0], ["sel", "cryo"], ["hold", 3.0], ["wait", 7.5], ["shot", "ng_cryo"], ["pace", A, 40.0],
 			["aim", B, 5.0], ["crowd", B, 250, 14.0, 1.2], ["wait", 1.5], ["sel", "inc40"], ["hold", 3.0], ["wait", 1.0], ["shot", "ng_inc40"], ["wait", 4.0], ["pace", B, 60.0],
 			["aim", C, 7.0], ["crowd", C, 400, 40.0, 1.2], ["wait", 1.5], ["sel", "foam"], ["hold", 0.2], ["wait", 13.0], ["shot", "ng_foam"], ["pace", C, 70.0],
-			["aim", D, 6.0], ["crowd", D, 300, 16.0, 1.2], ["wait", 1.5], ["pace", D, 80.0], ["sel", "lrad"], ["hold", 4.0], ["shot", "ng_lrad"], ["pace", D, 120.0],
+			["aim", D + Vector3(0, 0, 45), 6.0], ["crowd", D, 300, 16.0, 1.2], ["wait", 1.5], ["pace", D, 80.0], ["sel", "lrad"], ["hold", 0.2], ["wait", 9.0], ["shot", "ng_lrad"], ["pace", D + Vector3(0, 0, 45), 12.0], ["wait", 8.0], ["shot", "ng_lrad_after"], ["pace", D + Vector3(0, 0, 45), 60.0],
 			["quit"]]
+	elif "--saverun" in OS.get_cmdline_user_args():
+		# save and exit, then resume: the run comes back in the prep before the wave it was saved in
+		if not Engine.has_meta("saverun_2"):
+			Engine.set_meta("saverun_2", true)
+			DirAccess.remove_absolute(_run_path())
+			aq = [["wait", 1.0], ["set", "wave", 3], ["set", "wave_active", false], ["set", "integrity", 77.0], ["set", "perks_taken", ["hot_loads", "steady"]],
+				["run_say", "before"], ["call", "_begin_wave"], ["wait", 2.0], ["set", "integrity", 40.0], ["run_say", "midwave"], ["call", "save_and_exit"]]
+		else:
+			aq = [["wait", 0.5], ["run_say", "title"], ["shot", "saverun_title"], ["call", "resume_run"], ["wait", 0.5], ["run_say", "resumed"], ["shot", "saverun_prep"],
+				["menu", "start_wave"], ["wait", 1.0], ["run_say", "wave_on"], ["screen", State.PAUSED], ["wait", 0.3], ["shot", "saverun_pause"], ["quit"]]
+	elif "--qol" in OS.get_cmdline_user_args():
+		# the lead diamond on a walking crowd, plated and splitters going down, the pause-menu controls, the shut armory
+		var Q := Vector3(420, 0, 0)
+		aq = [["load", ["m102", "jdam", "gau12"]], ["aim", Q, 5.0], ["crowd", Q, 300, 14.0, 2.2], ["wait", 1.0], ["sel", "m102"], ["wait", 0.3], ["shot", "qol_lead"],
+			["sel", "jdam"], ["wait", 0.3], ["shot", "qol_lead_bomb"],
+			["kinds", Q, 7, 20, 8.0, 1.0], ["kinds", Q, 8, 20, 8.0, 1.0], ["wait", 0.5], ["hit", Q, 40.0, 40.0], ["wait", 0.15], ["shot", "qol_deaths"],
+			["do", "armory"], ["wait", 0.3], ["menu", "tab:2"], ["wait", 0.3], ["shot", "qol_browse"], ["set", "menu_panel", ""], ["screen", State.PAUSED], ["wait", 0.3], ["shot", "qol_pause"], ["quit"]]
+	elif "--paths" in OS.get_cmdline_user_args():
+		# the path indicator of every weapon that lays its effect along a line
+		var Q := Vector3(320, 0, 60)
+		aq = [["load", ["beehive", "napalm", "cas", "rail", "boulder", "tomahawk", "b52", "ntw"]], ["aim", Q, 4.0], ["wait", 1.5]]
+		for id in ["beehive", "napalm", "cas", "rail", "boulder", "tomahawk", "b52", "ntw"]:
+			aq.append_array([["sel", id], ["wait", 0.3], ["shot", "path_" + id]])
+		aq.append_array([["sel", "napalm"], ["hold", 0.2], ["wait", 14.0], ["shot", "path_napalm_hit"], ["quit"]])
+	elif "--contrast" in OS.get_cmdline_user_args():
+		# the body-contrast trim, bottom to top, on the same crowd
+		var Q := Vector3(300, 0, 0)
+		aq = [["aim", Q, 7.0], ["crowd", Q, 400, 30.0, 0.3], ["wait", 1.5],
+			["contrast", -3], ["wait", 0.4], ["shot", "contrast_m3"], ["contrast", 0], ["wait", 0.4], ["shot", "contrast_0"],
+			["contrast", 3], ["wait", 0.4], ["shot", "contrast_p3"], ["do", "contrast_down"], ["wait", 0.3], ["shot", "contrast_p2"], ["contrast", 0], ["quit"]]
 	elif "--browse" in OS.get_cmdline_user_args():
 		# the armory mid-wave: it opens, the tabs turn, and nothing can be bought, restocked or swapped
 		aq = [["aim", Vector3(250, 0, 0), 9.0], ["wait", 1.5], ["sel", "m134"], ["hold", 2.0], ["do", "armory"], ["wait", 0.3],
@@ -4528,6 +4733,8 @@ func _autotest_trigger() -> bool:
 				intermission = 9999.0
 			"palette":
 				palette = int(a[1])
+			"contrast":
+				set_body_contrast(int(a[1]))
 			"mark":
 				aq_mark = real_t
 			"since":
@@ -4765,6 +4972,10 @@ func _autotest_trigger() -> bool:
 				_joy_button(a[1])
 			"set":
 				set(String(a[1]), a[2])
+			"call":
+				call(String(a[1]))
+			"run_say":
+				print("RUN %s ao=%s state=%d wave=%d active=%s prep=%s integrity=%.0f rp=%d perks=%s vehicle=%s diff=%s saved=%s" % [String(a[1]), ao_id, state, wave, wave_active, prep, integrity, rp, perks_taken, String(vehicle["id"]), String(difficulty["id"]), not saved_run().is_empty()])
 			"endevent":
 				if wave_event != "":
 					_end_event()

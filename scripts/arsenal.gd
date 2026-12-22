@@ -189,6 +189,7 @@ var boulder_mesh: ArrayMesh
 var titan_mesh: ArrayMesh
 var mat_titan: ShaderMaterial
 var boulders: Array = []
+var sirens: Array = []
 var titan: Dictionary = {}
 var moon: Dictionary = {}
 var jets: Array = []
@@ -418,10 +419,10 @@ func _ready() -> void:
 			"r_kill": 32.0, "r_frag": 32.0, "dps": 2.4, "cap": 7.0, "recharge": 0.5, "charge": 7.0, "mv": 299792458.0,
 			"max": 100, "fx": 7, "ff": 0.0, "off": Vector3(0.0, -2.0, 4.0),
 			"desc": "An invisible 30 m cone of microwaves. Hold it on a crowd and everything inside cooks."}),
-		_w({"id": "lrad", "name": "LRAD ACOUSTIC CANNON", "short": "LRAD", "kind": "laser", "cat": 5, "tier": 5, "price": 9500, "hpm": true, "push": 14.0, "daze": 0.6,
-			"r_kill": 34.0, "r_frag": 34.0, "dps": 0.45, "cap": 12.0, "recharge": 1.0, "charge": 12.0, "mv": 340.0,
-			"max": 100, "fx": 7, "ff": 0.0, "off": Vector3(0.0, -2.0, 4.0),
-			"desc": "A 34 m wall of sound. Everything in it is driven back up its road at fourteen metres a second, comes out dazed at a stagger, and the weak ones do not come out."}),
+		_w({"id": "lrad", "name": "LRAD SIREN POD", "short": "SIREN", "kind": "siren", "cat": 5, "tier": 5, "price": 9500,
+			"r_kill": 75.0, "r_frag": 75.0, "dur": 14.0, "dmg": 4.0, "burst_r": 18.0,
+			"max": 3, "interval": 10.0, "ff": 0.0,
+			"desc": "A screaming loudspeaker on a parachute. For fourteen seconds everything within 75 m turns and runs to it, off the road and off the wall. Then it blows."}),
 		# ---------------------------------------------------------------- STRATEGIC
 		_w({"id": "davy", "name": "M388 DAVY CROCKETT", "short": "M388", "kind": "davy", "cat": 6, "tier": 6, "price": 18000,
 			"mv": 300.0, "disp": 0.001, "r_kill": 220.0, "r_frag": 420.0, "dmg": 200.0, "fling": 30.0,
@@ -959,7 +960,7 @@ const SIG := {
 	"b52": ["ROLLING THUNDER", "Each bomb of the stick falls heavier than the last: the far end is half again as big."],
 	# experimental
 	"ahel": ["KILL-FED", "Every kill puts a little charge back. Sweep a thick crowd and it barely drains."],
-	"lrad": ["DRIVE THEM BACK", "Nothing in the cone can walk into it: the crowd is pushed back up its own road, and whatever lives through it stays dazed, walking at a stagger for the rest of the wave."],
+	"lrad": ["DINNER BELL", "It calls them off the wall too: anything already clawing at the refuge within its reach lets go and comes to the noise."],
 	"cryo": ["FLASH FREEZE", "Every slug cuts the pace of everything within 6 m to under a third, again and again, down to a crawl."],
 	"inc40": ["ZIRCONIUM", "Every shell leaves a fire burning for six seconds."],
 	"foam": ["STUCK FAST", "Everything within 60 m is slowed to a fifth of its pace, and stays bunched for the next bomb."],
@@ -1383,6 +1384,8 @@ func time_of_flight() -> float:
 			return float(w["delay"])
 		"boulder", "titan":
 			return 1.5
+		"siren":
+			return 2.0
 		"cas":
 			return 24.0
 		"himars":
@@ -1511,6 +1514,7 @@ func update(dt: float, trigger: bool) -> void:
 	_update_apaches(dt)
 	_update_b52(dt)
 	_update_boulders(dt)
+	_update_sirens(dt)
 	_update_titan(dt)
 	_update_moon(dt)
 	_update_jets(dt)
@@ -1734,6 +1738,8 @@ func _fire_discrete(w: Dictionary) -> void:
 			_call_himars(w)
 		"boulder":
 			_call_boulder(w)
+		"siren":
+			_call_siren(w)
 		"titan":
 			if titan.is_empty():
 				_call_titan(w)
@@ -2297,9 +2303,6 @@ func _update_laser(w: Dictionary, dt: float, want: bool) -> void:
 			w["push_t"] = float(w.get("push_t", 0.0)) + dt
 			if float(w["push_t"]) >= 0.15:
 				main.horde.rewind(dst, float(w["r_kill"]), float(w["push"]) * float(w["push_t"]))
-				if w.has("daze"):
-					# and it stays in their heads: they come out of it at a stagger
-					main.horde.pin(dst, float(w["r_kill"]), float(w["daze"]), 0.45)
 				w["push_t"] = 0.0
 		if w.has("bubble"):
 			# the air round the spot is on fire too: a bubble of heat that burns what the beam misses,
@@ -3576,6 +3579,71 @@ func _launch_cow(w: Dictionary) -> void:
 		main.radio("LOADMASTER", ["Cow away.", "That one had a name.", "Moo-ving out.", "Bessie, no!"].pick_random())
 
 
+## The siren pod: a loudspeaker under a parachute. While it screams, everything within reach
+## leaves its road (or the wall) and walks to it, and stands around it in a knot. When the
+## battery dies the pod blows, and whatever outlived that turns back for the refuge.
+func _call_siren(w: Dictionary) -> void:
+	w["ammo"] = int(w["ammo"]) - 1
+	_set_cd(w)
+	var target: Vector3 = main.fire_point(2.0)
+	sirens.append({"pos": target, "t": -2.0, "w": w, "lured": {}, "tick": 0.0, "pulse": 0.0, "kills0": main.kills})
+	main.sfx.play("bomb_release", -4.0, 1.4)
+	main.radio("FCO", ["Siren pod away. Dinner bell in two seconds.", "Pod's out. Listen to that thing.", "Siren away. Here they come."].pick_random())
+
+
+func _update_sirens(dt: float) -> void:
+	var i := 0
+	while i < sirens.size():
+		var s: Dictionary = sirens[i]
+		var w: Dictionary = s["w"]
+		var pos: Vector3 = s["pos"]
+		var h = main.horde
+		s["t"] = float(s["t"]) + dt
+		var tt: float = s["t"]
+		if tt < 0.0:
+			# under the canopy
+			if randf() < dt * 20.0:
+				main.fx.particle(true, pos + Vector3.UP * (-tt * 60.0 + 1.0), Vector3.ZERO, 0.25, 1.2, 0.6, 1.3, 1)
+			i += 1
+			continue
+		var dur: float = w["dur"]
+		var R: float = float(w["r_kill"]) * main.stat("radius")
+		var lured: Dictionary = s["lured"]
+		if tt < dur:
+			s["pulse"] = float(s["pulse"]) - dt
+			if float(s["pulse"]) <= 0.0:
+				s["pulse"] = 0.7
+				main.fx.particle(true, pos + Vector3.UP * 0.5, Vector3.ZERO, 0.7, 2.0, R * 2.0, 0.85, 4)
+				main.fx.particle(true, pos + Vector3.UP * 1.5, Vector3.ZERO, 0.3, 2.5, 1.0, 1.6, 1)
+				main.sfx.play_at("alarm", pos, main.cam.global_position, -3.0, 1.5 + 0.25 * sin(tt * 3.0))
+			s["tick"] = float(s["tick"]) - dt
+			if float(s["tick"]) <= 0.0:
+				s["tick"] = 0.4
+				for z in h.near_list(pos, R, 900, {}):
+					if not lured.has(z):
+						# remember how it walked and how far out it meant to stop, to send it back the same
+						lured[z] = [maxf(float(h.z_v[z]), 0.3), clampf(sqrt(h.z_sx[z] * h.z_sx[z] + h.z_sz[z] * h.z_sz[z]) - h.z_L[z], 30.0, 400.0) if h.z_arrived[z] == 0 else float(h.pos_of(z).length())]
+					var zp: Vector2 = h.pos_of(z)
+					var near := Vector2(zp.x - pos.x, zp.y - pos.z).length()
+					var info: Array = lured[z]
+					# hurrying in from the edge, shuffling once they are in the knot
+					h.retarget(z, pos.x, pos.z, -1.0, clampf(float(info[0]) * 3.0, 4.5, 7.0) if near > 6.0 else 0.12)
+			i += 1
+			continue
+		# the battery is flat: the pod blows, and the survivors remember where they were going
+		var k: int = h.blast(pos, float(w["burst_r"]) * 0.5 * main.stat("radius"), float(w["burst_r"]) * main.stat("radius"), float(w["dmg"]) * main.stat("dmg"), 9.0)
+		main.add_kills(k, pos)
+		credit(w, k)
+		main.fx.explosion(pos, 1, 40.0)
+		main.sfx.play_at("exp_med", pos, main.cam.global_position, 2.0, 1.1)
+		main.on_impact(pos, w, k, false)
+		for z in lured:
+			if h.z_alive[z] == 1:
+				var info: Array = lured[z]
+				h.retarget(z, 0.0, 0.0, float(info[1]), float(info[0]))
+		sirens.remove_at(i)
+
+
 ## The Boulder: falls onto the crosshair, then rolls outward along the approach, away from the
 ## refuge, flattening everything in its path until it has rolled its distance or left the map.
 func _call_boulder(w: Dictionary) -> void:
@@ -3899,6 +3967,65 @@ func run_in(p: Vector3) -> Vector3:
 	if flat.length() > 1200.0:
 		return out
 	return Vector3(-out.z, 0.0, out.x)
+
+
+## Where to put the crosshair so a slow round lands on the crowd that is under it now: the mean
+## of where those bodies will have walked to by the time it arrives. Empty when the round is
+## fast, nothing is there, they are standing still, or a point track is already leading for you.
+func lead_ghost() -> Dictionary:
+	if main.track_lock >= 0:
+		return {}
+	var tof := time_of_flight()
+	if tof < 1.2:
+		return {}
+	var ids: PackedInt32Array = main.horde.near_list(main.aim_point, 18.0, 24, {})
+	if ids.size() < 4:
+		return {}
+	var d := Vector2.ZERO
+	for i in ids:
+		d += main.horde.pos_at(i, main.t + tof) - main.horde.pos_of(i)
+	d /= float(ids.size())
+	if d.length() < 3.0:
+		return {}
+	return {"pos": main.aim_point + Vector3(d.x, 0.0, d.y), "tof": tof}
+
+
+## Where the selected weapon would lay its effect if fired at the crosshair now: a list of
+## ground polylines, each running from where the effect starts to where it ends. Empty for
+## anything that simply lands on the mark.
+func path_preview(w: Dictionary) -> Array:
+	var p: Vector3 = main.aim_point
+	var flat := Vector2(p.x, p.z)
+	var out := Vector3(flat.x, 0.0, flat.y).normalized() if flat.length() > 10.0 else Vector3.RIGHT
+	var mp: Vector3 = main.mount_pos(Vector3.ZERO)
+	var shot := Vector3(p.x - mp.x, 0.0, p.z - mp.z).normalized()
+	var up := Vector3.UP * p.y
+	match String(w["id"]):
+		"beehive":
+			return [PackedVector3Array([p - shot * 15.0, p + shot * 90.0])]
+		"ntw":
+			return [PackedVector3Array([p, p + shot * 30.0])]
+		"napalm":
+			return [PackedVector3Array([p - shot * 70.0, p + shot * 90.0])]
+		"cas":
+			var run := run_in(p)
+			var lat := Vector3(-run.z, 0.0, run.x) * 22.0
+			return [PackedVector3Array([p - lat - run * 60.0, p - lat + run * 60.0]), PackedVector3Array([p + lat - run * 60.0, p + lat + run * 60.0])]
+		"b52":
+			var mid := out * maxf(flat.length(), float(main.wall_r) + 760.0) + up
+			return [PackedVector3Array([mid - out * 600.0, mid + out * 600.0])]
+		"boulder":
+			var reach := minf(float(w["roll"]), maxf(3300.0 - flat.length(), 0.0))
+			return [PackedVector3Array([p, p + out * reach])]
+		"tomahawk":
+			var pts: Array = street_route(p)["pts"]
+			var line := PackedVector3Array()
+			for i in range(maxi(pts.size() - 3, 0), pts.size()):
+				line.append(Vector3(pts[i].x, p.y, pts[i].z))
+			return [line]
+	if w.has("trench"):
+		return [PackedVector3Array([p, p + shot * float(w["trench"])])]
+	return []
 
 
 # ------------------------------------------------------------------ A-10 gun run

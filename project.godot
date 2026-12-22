@@ -45,6 +45,10 @@ color_mode={
 "type": "float",
 "value": 0.0
 }
+body_gain={
+"type": "float",
+"value": 1.0
+}
 sun_dir={
 "type": "vec3",
 "value": Vector3(-0.45, 0.78, 0.43)

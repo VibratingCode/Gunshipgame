@@ -20,13 +20,13 @@ const DIFFICULTY_STATE := 8
 const CONTROLS := [
 	"MOUSE / ARROWS  slew sensor     LMB  fire (hold: charge / consent)     RMB / Z  zoom step     WHEEL  zoom",
 	"T / MMB  point track + auto lead     TAB  tactical map     C  orbit over sensor point     H  orbit home     X  IR / TV",
-	"1-9, 0, - = / Q E  loadout     R  reload / buy restock     Y  fuze     G  A-10     B  armory     , .  time     F  palette",
+	"1-9, 0, - = / Q E  loadout     R  reload / buy restock     Y  fuze     G  A-10     B  armory     , .  time     F  palette     O / P  body contrast",
 	"W / S  throttle     SHIFT / CTRL  climb / descend     A / D  orbit radius     V  declutter     F1  help",
 ]
 const CAS_CONTROLS := [
 	"MOUSE  look: the A-10 flies where you look     LMB  fire     RMB  lock Maverick     WHEEL  zoom",
 	"W / S  throttle     A / D  roll     SPACE  speed brakes (and wheel brakes)     C (hold)  free look",
-	"1-5 / Q E  stores: gun, Mk-82, GBU-12, Maverick, rockets     Y  fuze     TAB  map     X  IR / TV",
+	"1-5 / Q E  gun, bombs, Maverick, rockets     Y  fuze     TAB  map     X  IR / TV",
 	"Land on the FARP strip (gear comes down by itself), stop, and you're rearmed and refuelled. Look up past 140 kt to take off.",
 ]
 const FPS_CONTROLS := [
@@ -39,7 +39,7 @@ const PAD_CONTROLS := [
 	"L STICK  slew sensor     RT  fire (hold: charge / consent)     LT  zoom in     B  zoom step     A  point track + auto lead",
 	"LB / RB  weapons     X  reload / restock     Y  tactical map     L3  orbit over sensor point     R3  orbit home",
 	"R STICK  altitude and orbit radius     D-PAD UP / DOWN  throttle     D-PAD LEFT / RIGHT  time     BACK  armory     START  pause",
-	"HOLD LB +   A  A-10     X  fuze     Y  IR / TV     B  palette     BACK  declutter",
+	"LB + A  A-10     LB + X  fuze     LB + Y  IR / TV     LB + B  palette     LB + BACK  declutter     LB + D-PAD L / R  body contrast",
 ]
 const PAD_HELP := [
 	["SENSOR", ""],
@@ -48,6 +48,7 @@ const PAD_HELP := [
 	["A", "Point track: follow the infected under the crosshair; weapons lead it automatically"],
 	["LB + Y", "Sensor: IR imager or the daylight colour TV camera"],
 	["LB + B", "Palette: white-hot, black-hot, ironbow false colour, DISCO"],
+	["LB + D-pad left / right", "Body contrast: fade the horde into the picture or make it stand out"],
 	["Y", "Tactical map"],
 	["WEAPONS", ""],
 	["RT", "Fire. Hold to spin up rotaries, charge the railgun, give nuclear consent"],
@@ -77,6 +78,7 @@ const HELP := [
 	["Wheel / RMB / Z", "Zoom: wide 30 deg to narrow 0.8 deg"],
 	["T or middle mouse", "Point track: follow the infected under the crosshair; weapons lead it automatically"],
 	["F", "Palette: white-hot, black-hot, ironbow false colour, DISCO"],
+	["O  /  P", "Body contrast: fade the horde into the picture or make it stand out"],
 	["X", "Sensor: IR imager or the daylight colour TV camera"],
 	["TAB", "Tactical map: left-click slews the sensor, right-click moves your orbit"],
 	["WEAPONS", ""],
@@ -453,7 +455,7 @@ func _reticle(c: Vector2) -> void:
 					var a0 := TAU * i / 24.0
 					draw_arc(c, rs, a0, a0 + TAU / 48.0, 4, Color(FG, 0.7), 1.5)
 			txt(c + Vector2(0, 74), "%s  %s" % [String(w["short"]), "TTI %.1fS" % main.arsenal.time_of_flight()], FG, 13, 1, font_b)
-		"bomb", "cluster", "nuke", "orbital", "neutron", "davy", "darts", "napalm", "mines", "thermite", "glocke", "singularity", "constellation", "boulder", "titan", "moon":
+		"siren", "bomb", "cluster", "nuke", "orbital", "neutron", "davy", "darts", "napalm", "mines", "thermite", "glocke", "singularity", "constellation", "boulder", "titan", "moon":
 			# predicted footprint of the weapon, drawn in screen space around the aim point,
 			# as the fuze will shape it
 			var fm: Dictionary = main.arsenal.fuze_fx(main.arsenal.fuze_of(w))
@@ -1118,7 +1120,10 @@ func _pause_menu(sz: Vector2, c: Vector2) -> void:
 	ui_txt(Vector2(c.x, c.y - 116), "%s  //  DAY %d  WAVE %d  //  %s  %s" % [String(main.world["name"]), main.day(), main.wave, main.clock_text(), main.weather_name()], Color(FG, 0.6), 14, 1)
 	var y := c.y - 80.0
 	var open: bool = main.menu_panel == ""
-	for item in [["RESUME", "resume"], ["SETTINGS", "menu:settings"], ["QUIT TO TITLE", "title"]]:
+	var pitems := [["RESUME", "resume"], ["SETTINGS", "menu:settings"], ["SAVE AND EXIT", "save_exit"], ["QUIT TO TITLE", "title"]]
+	if not main.can_save_run():
+		pitems.remove_at(2)
+	for item in pitems:
 		var br := Rect2(Vector2(c.x - 170, y), Vector2(340, 46))
 		var hot := open and br.has_point(mouse)
 		draw_rect(br, Color(1, 1, 1, 0.16 if hot else 0.06))
@@ -1129,9 +1134,7 @@ func _pause_menu(sz: Vector2, c: Vector2) -> void:
 			buttons.append([br, String(item[1])])
 		y += 56.0
 	y += 20.0
-	for l in (CAS_CONTROLS if main.mode == "cas" else (FPS_CONTROLS if main.mode == "fps" else (PAD_CONTROLS if main.show_pad() else CONTROLS))):
-		txt(Vector2(c.x, y), String(l), DIM, 12, 1)
-		y += 20.0
+	_controls_grid(c.x, y, sz.x, CAS_CONTROLS if main.mode == "cas" else (FPS_CONTROLS if main.mode == "fps" else (PAD_CONTROLS if main.show_pad() else CONTROLS)))
 	if main.menu_panel == "settings":
 		_settings_panel(sz, c)
 
@@ -1360,6 +1363,8 @@ func _markers(sz: Vector2, c: Vector2) -> void:
 	var ars = main.arsenal
 	_mark(cam, Vector3(0, float(main.world["refuge_h"]), 0), String(main.refuge_name), sz, c, true)
 	_a10_line(cam)
+	_path_line(cam)
+	_lead_ghost(cam)
 	if not ars.a10.is_empty():
 		_mark(cam, ars.a10["pos"], "HAWG 1-1", sz, c, false)
 		if not ars.a10["at_ip"]:
@@ -1525,6 +1530,75 @@ func _nuke_panel(sz: Vector2, c: Vector2) -> void:
 
 ## The strafe the Hog will fly, drawn on the ground: bright with a countdown once he is called,
 ## faint under the crosshair while a run is there to be called.
+## A slow round and a walking crowd: a diamond where the crowd under the crosshair will be when
+## the round gets there, tied to the crosshair by a dotted line. Put the crosshair on the diamond.
+func _lead_ghost(cam: Camera3D) -> void:
+	if main.mode != "gunship" or main.state != main.State.PLAYING or main.tac_open:
+		return
+	var g: Dictionary = main.arsenal.lead_ghost()
+	if g.is_empty():
+		return
+	var gp: Vector3 = g["pos"]
+	if (cam.global_transform.affine_inverse() * gp).z > -2.0:
+		return
+	var a := proj(main.aim_point)
+	var b := proj(gp)
+	if a.distance_to(b) < 10.0:
+		return
+	var col := Color(GOOD, 0.9)
+	var n := clampi(int(a.distance_to(b) / 9.0), 2, 40)
+	for k in n:
+		if k % 2 == 1:
+			ln(a.lerp(b, float(k) / n), a.lerp(b, float(k + 1) / n), col, 1.5)
+	for q in 4:
+		var u := Vector2.from_angle(q * PI * 0.5) * 9.0
+		var v := Vector2.from_angle((q + 1) * PI * 0.5) * 9.0
+		ln(b + u, b + v, col, 2.0)
+	txt(b + Vector2(14, 4), "LEAD  %.1f S" % float(g["tof"]), col, 12, 0, font_b)
+
+
+## The selected weapon's path on the ground, if it has one: a bar where the effect starts, dashes
+## along it and an arrowhead where it ends, so the line can be laid down a road on purpose.
+func _path_line(cam: Camera3D) -> void:
+	if main.mode != "gunship" or main.state != main.State.PLAYING or main.tac_open:
+		return
+	var w: Dictionary = main.arsenal.current()
+	var lines: Array = main.arsenal.path_preview(w)
+	if lines.is_empty():
+		return
+	var inv := cam.global_transform.affine_inverse()
+	var ready: bool = int(w.get("ammo", 1)) > 0 and float(w.get("cd", 0.0)) <= 0.0
+	var col := Color(FG, 0.9 if ready else 0.35)
+	var tip := Vector2.ZERO
+	var tip_d := Vector2.ZERO
+	for line: PackedVector3Array in lines:
+		var first := true
+		for s in line.size() - 1:
+			var n := clampi(int(line[s].distance_to(line[s + 1]) / 12.0), 6, 60)
+			for k in n:
+				var p0 := line[s].lerp(line[s + 1], float(k) / n)
+				var p1 := line[s].lerp(line[s + 1], (k + 0.55) / n)
+				if (inv * p0).z > -2.0 or (inv * p1).z > -2.0:
+					continue
+				var a := proj(p0)
+				var b := proj(p1)
+				ln(a, b, col, 2.5)
+				if (b - a).length() > 0.5:
+					var d := (b - a).normalized()
+					if first:
+						var nrm := Vector2(-d.y, d.x)
+						ln(a - nrm * 10.0, a + nrm * 10.0, col, 2.5)
+						first = false
+					tip = b
+					tip_d = d
+		if tip_d != Vector2.ZERO:
+			var nt := Vector2(-tip_d.y, tip_d.x)
+			ln(tip, tip - tip_d * 16.0 + nt * 9.0, col, 2.5)
+			ln(tip, tip - tip_d * 16.0 - nt * 9.0, col, 2.5)
+	if tip_d != Vector2.ZERO:
+		txt(tip + Vector2(-tip_d.y, tip_d.x) * 12.0 + tip_d * 6.0, String(w["short"]) + "  PATH", col, 13)
+
+
 func _a10_line(cam: Camera3D) -> void:
 	var ars = main.arsenal
 	if main.mode != "gunship" or main.state != main.State.PLAYING:
@@ -1835,7 +1909,7 @@ func _menu(sz: Vector2, preflight: bool) -> void:
 	var all_price: int = ars.restock_all_price()
 	if all_price > 0:
 		var rr := Rect2(Vector2(dr.end.x + 24, dr.position.y), Vector2(300, 44))
-		var afford: bool = main.rp >= all_price
+		var afford: bool = main.rp >= all_price and not main.armory_browse
 		draw_rect(rr, Color(GOOD, 0.22 if (afford and rr.has_point(mouse)) else 0.08))
 		draw_rect(rr, GOOD if afford else DIM, false, 1.5)
 		txt(Vector2(rr.get_center().x, rr.position.y + 28), "RESTOCK ALL ABOARD  %s RP" % commas(all_price), GOOD if afford else DIM, 14, 1, font_b)
@@ -2063,7 +2137,12 @@ func _armory_row(row: Dictionary, r: Rect2, mouse: Vector2) -> void:
 		"BUY":
 			label = "%s RP" % commas(int(row["price"]))
 			bcol = GOOD
-	if status == "BUY":
+	# browsing mid-wave: the price is still there to read, but it is plainly not a button
+	var shut: bool = main.armory_browse
+	if shut and (status == "BUY" or can_restock):
+		bcol = Color(DIM, 0.7)
+		draw_rect(Rect2(Vector2(bx, r.position.y + 6), Vector2(148, r.size.y - 12)), Color(DIM, 0.35), false, 1.0)
+	elif status == "BUY":
 		var br := Rect2(Vector2(bx, r.position.y + 6), Vector2(148, r.size.y - 12))
 		draw_rect(br, Color(GOOD, 0.25 if hot else 0.12))
 		draw_rect(br, GOOD, false, 1.5)
@@ -2124,9 +2203,39 @@ func _overlay(sz: Vector2, c: Vector2, title: String, lines: Array) -> void:
 		txt(Vector2(c.x, y), String(l), FG, 17, 1)
 		y += 28.0
 	y += 30.0
-	for l in CONTROLS:
-		txt(Vector2(c.x, y), String(l), DIM, 13, 1)
-		y += 22.0
+	_controls_grid(c.x, y, sz.x, PAD_CONTROLS if main.show_pad() else CONTROLS)
+
+
+## The quick controls reference as a table: keys in one column, what they do beside them, in
+## up to three columns on a panel. Anything in `lines` that is a sentence goes underneath.
+func _controls_grid(cx: float, y: float, avail: float, lines: Array) -> float:
+	var cells: Array = []
+	var notes: Array = []
+	for l in lines:
+		for part in String(l).split("     ", false):
+			var s := part.strip_edges()
+			var k := s.find("  ")
+			if k < 0 or s.length() > 62:
+				notes.append(s)
+			else:
+				cells.append([s.substr(0, k).strip_edges(), s.substr(k).strip_edges()])
+	var colw := 430.0
+	var keyw := 150.0
+	var cols := clampi(int((avail - 60.0) / colw), 1, 3)
+	var rows := int(ceil(cells.size() / float(cols)))
+	var x0 := cx - cols * colw * 0.5
+	var hgt := rows * 19.0 + notes.size() * 19.0 + 22.0
+	draw_rect(Rect2(Vector2(x0 - 14.0, y - 4.0), Vector2(cols * colw + 28.0, hgt)), Color(0, 0, 0, 0.45))
+	draw_rect(Rect2(Vector2(x0 - 14.0, y - 4.0), Vector2(cols * colw + 28.0, hgt)), Color(FG, 0.12), false, 1.0)
+	for i in cells.size():
+		var p := Vector2(x0 + (i / rows) * colw, y + 16.0 + (i % rows) * 19.0)
+		txt(p + Vector2(keyw, 0), String(cells[i][0]), FG, 12, 2, font_b)
+		txt(p + Vector2(keyw + 14.0, 0), String(cells[i][1]), DIM, 12)
+	var ny := y + 16.0 + rows * 19.0 + 4.0
+	for n in notes:
+		txt(Vector2(cx, ny), String(n), Color(FG, 0.5), 12, 1)
+		ny += 19.0
+	return y + hgt
 
 
 ## Text wrapped to a width in the front-end sans; returns how tall it came out.
@@ -2363,6 +2472,9 @@ func _title(sz: Vector2, c: Vector2) -> void:
 	var items := [["DEPLOY", "menu:deploy", "ENTER"], ["FLY CAS  //  A-10C", "menu:cas", "C"], ["ON FOOT  //  RANGER 6", "menu:fps", "G"], ["SETTINGS", "menu:settings", "ESC"], ["QUIT TO DESKTOP", "menu:quit", ""]]
 	if not main.fps_enabled:
 		items.remove_at(2)
+	var saved: Dictionary = main.saved_run_cached()
+	if not saved.is_empty():
+		items.insert(1, ["RESUME RUN", "menu:resume", "%s  //  WAVE %d" % [String(saved.get("ao_name", saved["ao"])), int(saved["wave"]) + 1]])
 	for it in items:
 		var first: bool = it[1] == "menu:deploy"
 		var r := Rect2(Vector2(lx - 20, my - (40.0 if first else 32.0)), Vector2(400, 54 if first else 46))
