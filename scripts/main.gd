@@ -222,6 +222,7 @@ var lock_pos := Vector3.ZERO
 var tac_open := false
 var help_open := false
 var hud_mode := 0
+var aq_mdl := -1
 var feed: Array = []
 var pip_vp: SubViewport
 var pip_cam: Camera3D
@@ -4530,6 +4531,18 @@ func _autotest_setup() -> void:
 		for id in ["beehive", "napalm", "cas", "rail", "boulder", "tomahawk", "b52", "ntw"]:
 			aq.append_array([["sel", id], ["wait", 0.3], ["shot", "path_" + id]])
 		aq.append_array([["sel", "napalm"], ["hold", 0.2], ["wait", 14.0], ["shot", "path_napalm_hit"], ["quit"]])
+	elif "--lineup" in OS.get_cmdline_user_args():
+		# every kind of infected on its own, close up, on the IR and then the colour TV
+		aq = [["clock", 6.0], ["set", "hud_mode", 2], ["wait", 1.0]]
+		var names := ["walker", "runner", "brute", "volatile", "husk", "plated", "splitter", "howler", "mite"]
+		for d in horde.BOSSES:
+			names.append(String(d["id"]))
+		for d in horde.STALKERS:
+			names.append(String(d["id"]))
+		for k in names.size():
+			aq.append_array([["mdl", names[k], k], ["wait", 2.2], ["mdl_aim"], ["wait", 0.9], ["shot", "mdl_%s_ir" % names[k]],
+				["tv"], ["mdl_aim"], ["wait", 0.9], ["shot", "mdl_%s_tv" % names[k]], ["tv"]])
+		aq.append(["quit"])
 	elif "--contrast" in OS.get_cmdline_user_args():
 		# the body-contrast trim, bottom to top, on the same crowd
 		var Q := Vector3(300, 0, 0)
@@ -4735,6 +4748,30 @@ func _autotest_trigger() -> bool:
 				palette = int(a[1])
 			"contrast":
 				set_body_contrast(int(a[1]))
+			"mdl":
+				# one of a kind, alone on open ground: [name, slot]
+				var basic := {"walker": [0, 1.1], "runner": [1, 3.0], "brute": [2, 0.65], "volatile": [horde.VOLATILE, 1.1], "husk": [horde.HUSK, 2.0],
+					"plated": [horde.PLATED, 1.0], "splitter": [horde.SPLITTER, 0.9], "howler": [horde.HOWLER, 1.1], "mite": [horde.MITE, 4.5]}
+				var mp := Vector3(520, 0, 0).rotated(Vector3.UP, float(a[2]) * 0.3)
+				if basic.has(a[1]):
+					horde.spawn(mp.x, mp.z, float(basic[a[1]][1]), int(basic[a[1]][0]), 80.0)
+				else:
+					for d in horde.BOSSES + horde.STALKERS:
+						if d["id"] == a[1]:
+							var dd: Dictionary = d.duplicate()
+							dd.erase("hold")
+							dd["speed"] = minf(float(d["speed"]), 0.6) if d.has("hold") else float(d["speed"])
+							horde.spawn_boss(dd, mp.x, mp.z, 80.0, 99999.0)
+				aq_mdl = horde.last_spawned
+			"mdl_aim":
+				# look just beside it, where it will be in 0.9 s, zoomed so it stands a fifth of the frame high
+				var mq: Vector2 = horde.pos_at(aq_mdl, horde.time + 0.9)
+				var mh: float = 1.8 * float(horde.z_scale[aq_mdl])
+				var side := Vector2(-mq.y, mq.x).normalized() * maxf(1.3, mh * 0.55)
+				track = Vector3(mq.x + side.x, 0.0, mq.y + side.y)
+				var cam := get_viewport().get_camera_3d()
+				fov_target = rad_to_deg(2.0 * atan(mh * 2.4 / cam.global_position.distance_to(track)))
+				print("MDL h=%.1f fov=%.2f" % [mh, fov_target])
 			"mark":
 				aq_mark = real_t
 			"since":

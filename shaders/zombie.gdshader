@@ -40,6 +40,11 @@ void vertex() {
 	float splitter = step(19.5, tag) * step(tag, 20.5);
 	float howler = step(21.5, tag) * step(tag, 22.5);
 	float mite = step(23.5, tag) * step(tag, 24.5);
+	// the three plain bosses and the prize: 26 Behemoth, 28 Broodmother, 30 Bloat King, 32 Golden Pinata
+	float behemoth = step(25.5, tag) * step(tag, 26.5);
+	float brood = step(27.5, tag) * step(tag, 28.5);
+	float bloat = step(29.5, tag) * step(tag, 30.5);
+	float pinata = step(31.5, tag) * step(tag, 32.5);
 
 	float travel = max(sim_time - t0, 0.0) * spd;
 	float d = min(travel, len);
@@ -63,7 +68,7 @@ void vertex() {
 		p.x *= mix(1.0, girth, 0.6) * mix(1.0, broad, smoothstep(1.15, 1.4, p.y));
 		p.z *= mix(1.0, girth, 0.6) + max(belly, 0.0) * max(girth - 1.0, 0.0) * 1.6 * step(p.z, 0.0);
 	} else if (part < 1.5) {
-		float lx = part < 0.5 ? 0.12 : -0.12;
+		float lx = part < 0.5 ? 0.1 : -0.1;
 		p.x = lx + (p.x - lx) * mix(1.0, girth, 0.5);
 	} else if (part > 3.5) {
 		p.x *= broad;
@@ -111,10 +116,17 @@ void vertex() {
 	}
 	p.x += (sin(phase * 0.5 + seed * 9.0) * 0.05 + limp * sp * 0.09) * p.y;
 	// a volatile's torso is swollen tight with gas, and it shudders
-	if (vol > 0.5 && part > 1.5 && part < 2.5) {
-		float sw = 1.5 + 0.12 * sin(sim_time * 5.0 + seed * 30.0);
-		p.x *= sw;
-		p.z *= sw * 1.25;
+	// (the swelling sits in the belly and dies away toward the shoulders and hips, so the limbs
+	// still grow out of the body)
+	if (vol > 0.5) {
+		if (part > 1.5 && part < 2.5) {
+			float vb = sqrt(max(1.0 - abs(p.y - 1.12) / 0.4, 0.0));
+			float sw = 1.0 + (0.75 + 0.12 * sin(sim_time * 5.0 + seed * 30.0)) * vb;
+			p.x *= sw;
+			p.z *= 1.0 + (sw - 1.0) * 1.3;
+		} else if (part > 3.5) {
+			p.x += sign(p.x) * 0.1 * smoothstep(1.4, 1.15, p.y);
+		}
 	}
 	// the Charger: a wedge of shoulder and arm, head down, bent almost double at a sprint
 	if (charger > 0.5) {
@@ -132,11 +144,11 @@ void vertex() {
 	}
 	// the Hive Carrier: the nest rides on its back, a swollen hump that heaves as the things inside it move
 	if (carrier > 0.5 && part > 1.5 && part < 2.5) {
-		float back = step(0.0, p.z);
+		float back = smoothstep(-0.05, 0.08, p.z) * sqrt(max(1.0 - abs(p.y - 1.2) / 0.42, 0.0));
 		float heave = 1.0 + 0.1 * sin(sim_time * 2.3 + p.y * 5.0) + 0.06 * sin(sim_time * 3.7 + p.x * 9.0);
-		p.z += back * 0.55 * heave;
-		p.x *= 1.0 + back * 0.45 * heave;
-		p.y += back * 0.22 * heave * step(1.2, p.y);
+		p.z += back * 0.62 * heave;
+		p.x *= 1.0 + back * 0.55 * heave;
+		p.y += back * 0.16 * heave;
 	}
 	// the Hurler: a throat sack hung off the front of it that swells before each throw, head tipped back
 	if (hurler > 0.5) {
@@ -190,6 +202,92 @@ void vertex() {
 			p.z -= (p.y - 0.86) * 0.4;
 		}
 	}
+	// the Behemoth: a wall of meat. A chest like a barrel, arms as thick as its legs that hang to
+	// the knee, and a small head sunk into the shoulders
+	if (behemoth > 0.5) {
+		if (part > 2.5 && part < 3.5) {
+			p.x *= 0.8;
+			p.z *= 0.8;
+			p.y -= 0.1;
+		} else if (part > 3.5) {
+			float ax = sign(p.x);
+			p.x = ax * 0.33 + (p.x - ax * 0.17) * 1.9;
+			p.z *= 1.8;
+			p.y = (p.y - 1.4) * 1.45 + 1.4;
+		} else if (part > 1.5) {
+			float up2 = smoothstep(0.85, 1.4, p.y);
+			p.x *= 1.25 + 0.6 * up2;
+			p.z *= 1.45 + 0.25 * up2;
+		} else {
+			float lx2 = part < 0.5 ? 0.1 : -0.1;
+			p.x = lx2 * 1.45 + (p.x - lx2) * 1.6;
+			p.z *= 1.5;
+		}
+	}
+	// the Broodmother: narrow in the shoulder, and below it a sack that hangs to the knees and
+	// drags out behind, heaving with what is about to come out of it
+	if (brood > 0.5) {
+		if (part > 1.5 && part < 2.5) {
+			float low = sqrt(max(1.0 - abs(p.y - 0.98) / 0.36, 0.0));
+			float hv = 1.0 + 0.12 * sin(sim_time * 2.1 + p.x * 7.0 + seed * 20.0) + 0.08 * sin(sim_time * 3.3 + p.z * 9.0);
+			p.x *= 0.85 + low * 1.5 * hv;
+			p.z = p.z * (1.0 + low * 1.2 * hv) + low * 0.55 * hv;
+			p.y -= low * 0.2;
+		} else if (part > 3.5) {
+			p.x *= 0.9;
+			p.y = (p.y - 1.36) * 1.25 + 1.36;
+		} else if (part < 1.5) {
+			float lx3 = part < 0.5 ? 0.1 : -0.1;
+			p.x += lx3 * 1.2 * smoothstep(0.1, 0.9, p.y);
+		}
+		if (p.y > 1.0) {
+			p.z -= (p.y - 1.0) * 0.35;
+		}
+	}
+	// the Bloat King: a ball of gas on two legs, drum tight and shuddering, with the head and
+	// arms all but swallowed by it
+	if (bloat > 0.5) {
+		// everything above the navel rides up as the ball fills, so head and arms stay attached
+		float lift = (clamp(p.y, 1.12, 1.5) - 1.12) * 0.75;
+		if (part > 1.5 && part < 2.5) {
+			float round = 1.0 - (p.y - 1.12) * (p.y - 1.12) / 0.15;
+			float bs = 1.0 + (1.55 + 0.12 * sin(sim_time * 4.0 + seed * 30.0)) * sqrt(max(round, 0.0));
+			p.x *= bs;
+			p.z *= 1.0 + (bs - 1.0) * 1.1;
+			p.y += min(p.y - 1.12, 0.0) * 0.55;
+		} else if (part > 3.5) {
+			// the arms lie out over the top of the ball
+			p.x += sign(p.x) * 0.3 * smoothstep(1.42, 1.1, p.y);
+		} else if (part < 1.5) {
+			float lx4 = part < 0.5 ? 0.1 : -0.1;
+			p.x += lx4 * 0.9 * smoothstep(0.2, 0.9, p.y);
+		}
+		p.y += lift * step(1.5, part);
+	}
+	// a splitter is one big bag of something moving; riot armour squares off the chest and shoulders
+	if (splitter > 0.5) {
+		if (part > 1.5 && part < 2.5) {
+			float qb = sqrt(max(1.0 - abs(p.y - 1.08) / 0.42, 0.0));
+			float sq = 1.0 + (0.95 + 0.2 * sin(sim_time * 2.3 + seed * 30.0 + p.y * 9.0)) * qb;
+			p.x *= sq;
+			p.z *= 1.0 + (sq - 1.0) * 1.25;
+		} else if (part > 3.5) {
+			p.x += sign(p.x) * 0.12 * smoothstep(1.4, 1.15, p.y);
+		}
+	}
+	if (plated > 0.5) {
+		if (part > 1.5 && part < 2.5) {
+			p.x *= 1.3;
+			p.z *= 1.35;
+		} else if (part > 3.5) {
+			p.x += sign(p.x) * 0.055;
+		}
+	}
+	// a howler's head is thrown back and swollen
+	if (howler > 0.5 && part > 2.5 && part < 3.5) {
+		p.xz *= 1.35;
+		p.y += (p.y - 1.5) * 0.3;
+	}
 	// freshly risen (or thrown down by a shock wave and getting up again): they climb to their feet
 	float up = smoothstep(0.0, 1.1, sim_time - t0) * step(0.01, spd) + (1.0 - step(0.01, spd));
 	float boss0 = step(3.0, s);
@@ -217,21 +315,6 @@ void vertex() {
 	float torso = step(1.5, part) * step(part, 2.5);
 	float legs = step(part, 1.5);
 	float arms = step(3.5, part);
-	// a splitter is one big bag of something moving; riot armour squares off the chest and shoulders
-	if (splitter > 0.5 && part > 1.5 && part < 2.5) {
-		float sq = 1.7 + 0.2 * sin(sim_time * 2.3 + seed * 30.0 + p.y * 9.0);
-		p.x *= sq;
-		p.z *= sq * 1.2;
-	}
-	if (plated > 0.5 && part > 1.5 && part < 2.5) {
-		p.x *= 1.3;
-		p.z *= 1.35;
-	}
-	// a howler's head is thrown back and swollen
-	if (howler > 0.5 && part > 2.5 && part < 3.5) {
-		p.xz *= 1.35;
-		p.y += (p.y - 1.5) * 0.3;
-	}
 	float fever = fract(seed * 7.31);
 	vheat = 0.64 + fever * 0.1 + runner * 0.1 + arrived * 0.04
 		+ headp * (0.16 + runner * 0.05 + runner * 0.06 * max(sin(phase * 0.5), 0.0))
@@ -252,6 +335,13 @@ void vertex() {
 	// a Hurler's sack is the hottest thing on it; a Screamer's head flickers; an Ashmaw is colder than the street
 	vheat += hurler * torso * (0.2 + 0.15 * sin(sim_time * 1.7 + seed * 20.0)) + screamer * headp * (0.25 + 0.2 * sin(sim_time * 9.0)) + bulwark * 0.03;
 	vheat = mix(vheat, amb - 0.08, ashmaw * 0.92);
+	// a Behemoth's chest and arms burn like a furnace; a Broodmother's sack crawls; a Bloat King
+	// is a bag of hot gas that flares; the pinata glitters
+	vheat += behemoth * (torso + arms) * 0.08
+		+ brood * torso * (0.06 + 0.1 * sin(sim_time * 3.1 + VERTEX.y * 6.0 + VERTEX.x * 4.0))
+		- brood * (headp + arms) * 0.1
+		+ bloat * torso * (0.12 + 0.1 * sin(sim_time * 4.0 + seed * 30.0)) - bloat * legs * 0.12
+		+ pinata * 0.2 * sin(sim_time * 12.0 + VERTEX.y * 20.0);
 	// plate hides the chest: a warm head and legs with a cold slab between. A splitter's belly squirms
 	// with what is in it, a howler's head burns, and mites run hot.
 	vheat = mix(vheat, amb + 0.05, plated * torso * 0.9);
@@ -275,6 +365,11 @@ void vertex() {
 	// volatiles are a jaundiced yellow-green; husks are bone pale and easy to pick out on the TV
 	vcol = mix(vcol, vec3(0.78, 0.72, 0.18) * (0.8 + 0.3 * sin(sim_time * 5.0 + seed * 30.0) * torso), vol * 0.85);
 	vcol = mix(vcol, vec3(0.86, 0.9, 0.94), husk * 0.9);
+	// raw red meat; a sick pale pink with a dark sack; a bruised yellow-green; gold
+	vcol = mix(vcol, vec3(0.52, 0.17, 0.15), behemoth * 0.85);
+	vcol = mix(vcol, mix(vec3(0.8, 0.66, 0.68), vec3(0.42, 0.2, 0.36), torso * (1.0 - smoothstep(0.6, 1.2, VERTEX.y))), brood * 0.9);
+	vcol = mix(vcol, vec3(0.6, 0.62, 0.22) * (0.85 + 0.2 * sin(sim_time * 4.0 + seed * 30.0) * torso), bloat * 0.9);
+	vcol = mix(vcol, vec3(1.0, 0.78, 0.16) * (0.9 + 0.3 * sin(sim_time * 12.0 + VERTEX.y * 20.0)), pinata);
 	vcol = mix(vcol, vec3(0.42, 0.55, 0.2), hurler * torso * 0.8);
 	vcol = mix(vcol, vec3(0.3, 0.32, 0.36), bulwark * 0.8);
 	vcol = mix(vcol, vec3(0.8, 0.76, 0.82), screamer * 0.7);

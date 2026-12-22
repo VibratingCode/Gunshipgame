@@ -1048,7 +1048,8 @@ func _weight(i: int) -> float:
 # ---------------------------------------------------------------- bosses
 ## A boss joins the horde at (x, z). Returns its zombie index, or -1 if the horde is full.
 func spawn_boss(def: Dictionary, x: float, z: float, arrive_r: float, hp: float) -> int:
-	seed_tag = float({"charger": 6.0, "carrier": 8.0, "hurler": 10.0, "bulwark": 12.0, "screamer": 14.0, "ashmaw": 16.0}.get(String(def["id"]), 0.0))
+	seed_tag = float({"charger": 6.0, "carrier": 8.0, "hurler": 10.0, "bulwark": 12.0, "screamer": 14.0, "ashmaw": 16.0,
+		"behemoth": 26.0, "brood": 28.0, "bloat": 30.0, "pinata": 32.0}.get(String(def["id"]), 0.0))
 	var ok := spawn(x, z, float(def["speed"]), BOSS, arrive_r, float(def["scale"]), hp)
 	seed_tag = 0.0
 	if not ok:

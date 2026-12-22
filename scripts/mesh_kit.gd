@@ -247,60 +247,83 @@ static func dome(st: SurfaceTool, c: Vector3, r: float, col: Color, rings := 5, 
 ## UV.y tags what it's made of: 0 clothing, 1 bare skin, 2 hair, 3 shoes.
 ## hunched: the infected carry the head low and forward, shoulders rolled.
 static func humanoid(arms_forward: bool) -> ArrayMesh:
+	# One body, not a kit of parts: the thighs come out of the pelvis, the shoulders are part of
+	# the chest, the neck rises out of the slope between them. Every limb starts inside the trunk,
+	# so there is no seam to see from any angle, and the rings follow the anatomy: glutes and
+	# hips, a waist, a rib cage, deltoids, a calf, a forearm, a jaw and a skull.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var hz := -0.035 if arms_forward else 0.0   # how far the upper body hangs forward
-	# legs: hip, knee, ankle, and a shoe
+	var hz := -0.04 if arms_forward else 0.0   # how far the upper body hangs forward
+	# legs: hip joint (buried in the pelvis), thigh, knee, calf, ankle, and a shoe
 	for side: float in [1.0, -1.0]:
 		var lt := 0.0 if side > 0.0 else 1.0
-		var x := 0.115 * side
-		var hip := _flat_ring(Vector3(x, 0.93, 0.0), 0.115, 0.125, 5)
-		var knee := _flat_ring(Vector3(x * 1.05, 0.5, -0.015), 0.082, 0.088, 5)
-		var ankle := _flat_ring(Vector3(x * 1.05, 0.1, 0.012), 0.06, 0.066, 5)
-		_loft(st, hip, knee, Vector2(lt, 0))
-		_loft(st, knee, ankle, Vector2(lt, 0))
-		var heel := [Vector3(x * 1.05 - 0.065, 0.0, 0.085), Vector3(x * 1.05 + 0.065, 0.0, 0.085), Vector3(x * 1.05 + 0.07, 0.0, -0.2), Vector3(x * 1.05 - 0.07, 0.0, -0.2)]
-		var top := [Vector3(x * 1.05 - 0.06, 0.11, 0.075), Vector3(x * 1.05 + 0.06, 0.11, 0.075), Vector3(x * 1.05 + 0.06, 0.075, -0.18), Vector3(x * 1.05 - 0.06, 0.075, -0.18)]
+		var x := 0.1 * side
+		var l0 := _flat_ring(Vector3(x, 0.97, 0.01), 0.105, 0.12, 6)
+		var l1 := _flat_ring(Vector3(x * 1.08, 0.74, 0.0), 0.088, 0.098, 6)
+		var l2 := _flat_ring(Vector3(x * 1.12, 0.5, -0.02), 0.06, 0.066, 6)
+		var l3 := _flat_ring(Vector3(x * 1.12, 0.36, 0.014), 0.064, 0.072, 6)
+		var l4 := _flat_ring(Vector3(x * 1.12, 0.1, 0.012), 0.042, 0.05, 6)
+		_loft(st, l0, l1, Vector2(lt, 0))
+		_loft(st, l1, l2, Vector2(lt, 0))
+		_loft(st, l2, l3, Vector2(lt, 0))
+		_loft(st, l3, l4, Vector2(lt, 0))
+		var fx := x * 1.12
+		var heel := [Vector3(fx - 0.055, 0.0, 0.08), Vector3(fx + 0.055, 0.0, 0.08), Vector3(fx + 0.062, 0.0, -0.2), Vector3(fx - 0.062, 0.0, -0.2)]
+		var top := [Vector3(fx - 0.048, 0.115, 0.07), Vector3(fx + 0.048, 0.115, 0.07), Vector3(fx + 0.05, 0.06, -0.185), Vector3(fx - 0.05, 0.06, -0.185)]
 		_loft(st, heel, top, Vector2(lt, 3))
 		_cap(st, top, Vector2(lt, 3))
-	# torso: crotch, hips, waist, chest, and the slope of the shoulders into the neck
-	var t0 := _flat_ring(Vector3(0, 0.8, 0.0), 0.17, 0.12, 6)
-	var t1 := _flat_ring(Vector3(0, 0.98, 0.005), 0.22, 0.15, 6)
-	var t2 := _flat_ring(Vector3(0, 1.15, hz * 0.3), 0.185, 0.13, 6)
-	var t3 := _flat_ring(Vector3(0, 1.4, hz * 0.9), 0.255, 0.16, 6)
-	var t4 := _flat_ring(Vector3(0, 1.52, hz * 1.3), 0.12, 0.1, 6)
+	# trunk: crotch, hips and glutes, waist, ribs, chest, the shoulder line, the root of the neck
+	var t0 := _flat_ring(Vector3(0, 0.8, 0.0), 0.1, 0.085, 8)
+	var t1 := _flat_ring(Vector3(0, 0.92, 0.012), 0.19, 0.14, 8)
+	var t2 := _flat_ring(Vector3(0, 1.1, hz * 0.3), 0.155, 0.112, 8)
+	var t3 := _flat_ring(Vector3(0, 1.25, hz * 0.6 - 0.008), 0.19, 0.138, 8)
+	var t4 := _flat_ring(Vector3(0, 1.38, hz * 0.9 - 0.008), 0.225, 0.148, 8)
+	var t5 := _flat_ring(Vector3(0, 1.46, hz * 1.15), 0.2, 0.118, 8)
+	var t6 := _flat_ring(Vector3(0, 1.53, hz * 1.4), 0.075, 0.078, 8)
 	_cap(st, t0, Vector2(2, 0))
 	_loft(st, t0, t1, Vector2(2, 0))
-	_loft(st, t1, t2, Vector2(2, 0))
-	_loft(st, t2, t3, Vector2(2, 0))
+	# two rings more than the outline needs, through the belly: the swollen strains bulge here,
+	# and a bulge needs something to be round with
+	var t1b := _flat_ring(Vector3(0, 1.01, 0.008), 0.178, 0.13, 8)
+	var t2b := _flat_ring(Vector3(0, 1.18, hz * 0.45 - 0.004), 0.17, 0.125, 8)
+	_loft(st, t1, t1b, Vector2(2, 0))
+	_loft(st, t1b, t2, Vector2(2, 0))
+	_loft(st, t2, t2b, Vector2(2, 0))
+	_loft(st, t2b, t3, Vector2(2, 0))
 	_loft(st, t3, t4, Vector2(2, 0))
-	# neck, jaw, brow, crown
-	var hd := hz * 2.2
-	var n0 := _flat_ring(Vector3(0, 1.5, hz * 1.3), 0.07, 0.074, 6)
-	var n1 := _flat_ring(Vector3(0, 1.6, hd - 0.012), 0.085, 0.1, 6)
-	var n2 := _flat_ring(Vector3(0, 1.73, hd - 0.012), 0.122, 0.14, 6)
-	var n3 := _flat_ring(Vector3(0, 1.84, hd + 0.005), 0.092, 0.11, 6)
+	_loft(st, t4, t5, Vector2(2, 0))
+	_loft(st, t5, t6, Vector2(2, 0))
+	# neck, jaw, cheekbones, brow, crown
+	var hd := hz * 2.3
+	var n0 := _flat_ring(Vector3(0, 1.5, hz * 1.4), 0.06, 0.066, 6)
+	var n1 := _flat_ring(Vector3(0, 1.6, hd - 0.02), 0.07, 0.092, 6)
+	var n2 := _flat_ring(Vector3(0, 1.68, hd - 0.018), 0.098, 0.118, 6)
+	var n3 := _flat_ring(Vector3(0, 1.77, hd - 0.005), 0.104, 0.124, 6)
+	var n4 := _flat_ring(Vector3(0, 1.85, hd + 0.008), 0.07, 0.088, 6)
 	_loft(st, n0, n1, Vector2(3, 1))
 	_loft(st, n1, n2, Vector2(3, 1))
-	_loft(st, n2, n3, Vector2(3, 2))
-	_cap(st, n3, Vector2(3, 2))
-	# arms: shoulder, elbow, wrist, hand. Sleeves to the elbow, bare below.
+	_loft(st, n2, n3, Vector2(3, 1))
+	_loft(st, n3, n4, Vector2(3, 2))
+	_cap(st, n4, Vector2(3, 2))
+	# arms: the root inside the chest, the deltoid, elbow, wrist and a flat hand. Sleeves to the
+	# elbow, bare below. The infected carry them half raised, elbows bent, hands out in front.
 	var at := 4.0 if arms_forward else 5.0
 	for side: float in [1.0, -1.0]:
 		var pts: Array[Vector3]
 		if arms_forward:
-			pts = [Vector3(0.285 * side, 1.43, hz), Vector3(0.3 * side, 1.27, -0.25), Vector3(0.25 * side, 1.34, -0.5), Vector3(0.235 * side, 1.31, -0.63)]
+			pts = [Vector3(0.17 * side, 1.42, hz), Vector3(0.262 * side, 1.38, hz - 0.02), Vector3(0.3 * side, 1.16, -0.13), Vector3(0.262 * side, 1.07, -0.4), Vector3(0.245 * side, 1.03, -0.54)]
 		else:
-			pts = [Vector3(0.29 * side, 1.43, hz), Vector3(0.335 * side, 1.15, 0.01), Vector3(0.33 * side, 0.9, -0.04), Vector3(0.32 * side, 0.79, -0.05)]
-		var rad := [0.078, 0.062, 0.05, 0.032]
+			pts = [Vector3(0.17 * side, 1.42, hz), Vector3(0.268 * side, 1.38, 0.0), Vector3(0.315 * side, 1.13, 0.012), Vector3(0.31 * side, 0.9, -0.04), Vector3(0.3 * side, 0.78, -0.055)]
+		var rad := [0.07, 0.082, 0.054, 0.04, 0.03]
 		var rings: Array = []
-		for j in 4:
-			var d := (pts[mini(j + 1, 3)] - pts[maxi(j - 1, 0)]).normalized()
-			rings.append(_ring_about(pts[j], d, float(rad[j]) * (1.25 if j == 2 else 1.0), float(rad[j]), 4))
+		for j in 5:
+			var d := (pts[mini(j + 1, 4)] - pts[maxi(j - 1, 0)]).normalized()
+			rings.append(_ring_about(pts[j], d, float(rad[j]) * (1.5 if j == 4 else 1.0), float(rad[j]) * (0.7 if j == 4 else 1.0), 5))
 		_loft(st, rings[0], rings[1], Vector2(at, 0))
-		_loft(st, rings[1], rings[2], Vector2(at, 1))
+		_loft(st, rings[1], rings[2], Vector2(at, 0))
 		_loft(st, rings[2], rings[3], Vector2(at, 1))
-		_cap(st, rings[3], Vector2(at, 1))
+		_loft(st, rings[3], rings[4], Vector2(at, 1))
+		_cap(st, rings[4], Vector2(at, 1))
 	st.index()
 	return st.commit()
 
