@@ -53,6 +53,15 @@ var prep := false                  # between waves: the armory is open and the c
 var next_event := ""               # rolled when a wave is cleared, so the prep screen can forecast it
 var event_mods: Dictionary = {}    # stat modifiers of the running event
 var event_def: Dictionary = {}
+# DONATE: 100,000 RP to the greater good buys a full restock and 90 s with every stat five times better
+const DONATE_COST := 100000
+const DONATE_TIME := 90.0
+# times five where more is better, a fifth where less is
+const DONATE_MODS := {"dmg": 4.0, "radius": 4.0, "rof": 4.0, "ammo": 4.0, "mv": 4.0, "heat": 4.0, "rp": 4.0, "standoff": 4.0, "zoom": 4.0,
+	"speed": 4.0, "climb": 4.0, "fire_dps": 4.0, "fire_dur": 4.0, "garrison": 4.0, "def_rate": 4.0, "day_repair": 4.0,
+	"disp": -0.8, "reload": -0.8, "noise": -0.8, "nuke_safe": -0.8, "restock": -0.8, "restock_cost": -0.8, "support_cd": -0.8,
+	"wall_dmg": -0.8, "horde_speed": -0.8}
+var donor_t := 0.0
 var palette_before := -1
 var lock_note := -100.0
 var pad_active := false            # the last input came from a controller: the HUD shows its buttons
@@ -803,6 +812,8 @@ func recalc_stats() -> void:
 	apply.call(vehicle["mods"], 1)
 	apply.call(difficulty["mods"], 1)
 	apply.call(event_mods, 1)
+	if donor_t > 0.0:
+		apply.call(DONATE_MODS, 1)
 	stats = s
 	if horde:
 		horde.chain_p = stat("add_chain")
@@ -2321,6 +2332,8 @@ func menu_action(act: String) -> void:
 		_resume()
 	elif act == "save_exit":
 		save_and_exit()
+	elif act == "donate":
+		donate()
 	elif act == "menu:settings":
 		menu_panel = "settings"
 		sfx.play("switch", -6.0, 1.1)
@@ -2974,6 +2987,43 @@ func _update_sky(delta: float, dt: float) -> void:
 ## The sensor operator's body-contrast trim, -3 to +3: how far a body's heat is stretched away
 ## from the ground it stands on. Up makes the horde stand out, down sinks it into the scene.
 var body_contrast := 0
+## Give 100,000 RP to the greater good: every rack refilled, and 90 seconds with every stat
+## five times better (see DONATE_MODS). Only in a gunship sortie, and not while one is running.
+func can_donate() -> bool:
+	return mode == "gunship" and state in [State.PLAYING, State.PAUSED] and donor_t <= 0.0
+
+
+func donate() -> void:
+	if not can_donate() or rp < DONATE_COST:
+		sfx.play("switch", -6.0, 0.6)
+		return
+	rp -= DONATE_COST
+	donor_t = DONATE_TIME
+	recalc_stats()
+	arsenal.resupply()
+	if state == State.PAUSED:
+		_resume()
+	banner = "FOR THE GREATER GOOD  //  ALL STATS x5  //  90 S"
+	banner_t = real_t
+	radio("TOC", "Donation received. The greater good thanks you: every rack is full and everything aboard is running hot for ninety seconds.", true)
+	sfx.play("buy", -2.0, 0.8)
+	save_pilot()
+
+
+func _update_donation(dt: float) -> void:
+	if donor_t <= 0.0:
+		return
+	donor_t -= dt
+	if donor_t <= 0.0:
+		donor_t = 0.0
+		recalc_stats()
+		# the racks go back to their real size
+		for w in arsenal.weapons:
+			w["ammo"] = mini(int(w["ammo"]), arsenal.cap_of(w))
+		banner = "THE GREATER GOOD HAS MOVED ON"
+		banner_t = real_t
+
+
 func set_body_contrast(n: int, say := false) -> void:
 	var was := body_contrast
 	body_contrast = clampi(n, -3, 3)
@@ -3875,6 +3925,7 @@ func _process(delta: float) -> void:
 		if intermission <= 0.0:
 			_end_prep()
 	_update_feel(delta)
+	_update_donation(dt)
 	if slowmo > 0.0 and state == State.PLAYING:
 		# the moment after a colossal hit hangs for a beat, then snaps back
 		dt *= lerpf(1.0, 0.22, smoothstep(0.0, 0.25, slowmo) * smoothstep(0.7, 0.6, slowmo))
@@ -4543,7 +4594,24 @@ func _autotest_setup() -> void:
 			aq.append_array([["mdl", names[k], k], ["wait", 2.2], ["mdl_aim"], ["wait", 0.9], ["shot", "mdl_%s_ir" % names[k]],
 				["tv"], ["mdl_aim"], ["wait", 0.9], ["shot", "mdl_%s_tv" % names[k]], ["tv"]])
 		aq.append(["quit"])
+	elif "--cryoxp" in OS.get_cmdline_user_args():
+		# how fast the weapons that slow instead of kill earn mastery: ten seconds of cryo on a crowd,
+		# two thumper rounds, one foam bomb
+		var X := Vector3(300, 0, 0)
+		aq = [["aim", X, 9.0], ["wait", 1.0], ["xp_zero", "cryo"], ["xp_zero", "thumper"], ["xp_zero", "foam"], ["load", ["cryo", "thumper", "foam"]],
+			["kinds", X, 0, 600, 40.0, 1.2], ["wait", 2.5], ["sel", "cryo"], ["xp_say", "cryo"], ["hold", 10.0], ["wait", 7.0], ["xp_say", "cryo"],
+			["kinds", X, 0, 600, 40.0, 1.2], ["wait", 2.5], ["sel", "thumper"], ["hold", 1.0], ["wait", 8.0], ["xp_say", "thumper"],
+			["kinds", X, 0, 600, 40.0, 1.2], ["wait", 2.5], ["sel", "foam"], ["hold", 0.2], ["wait", 12.0], ["xp_say", "foam"], ["quit"]]
+	elif "--donate" in OS.get_cmdline_user_args():
+		# the donation: refused when broke, then bought; stats before, during and after
+		var D := Vector3(300, 0, 0)
+		aq = [["aim", D, 9.0], ["wait", 1.0], ["set", "rp", 500], ["donate_say", "broke"], ["call", "donate"], ["donate_say", "refused"],
+			["set", "rp", 150000], ["sel", "hydra"], ["hold", 0.2], ["wait", 2.0], ["donate_say", "before"],
+			["call", "_pause"], ["wait", 0.4], ["shot", "donate_pause"], ["menu", "donate"], ["wait", 1.0], ["donate_say", "during"], ["shot", "donate_hud"],
+			["crowd", D, 400, 40.0, 0.3], ["sel", "m134"], ["hold", 1.5], ["wait", 1.0], ["shot", "donate_fire"],
+			["set", "donor_t", 0.5], ["wait", 1.5], ["donate_say", "after"], ["quit"]]
 	elif "--contrast" in OS.get_cmdline_user_args():
+
 		# the body-contrast trim, bottom to top, on the same crowd
 		var Q := Vector3(300, 0, 0)
 		aq = [["aim", Q, 7.0], ["crowd", Q, 400, 30.0, 0.3], ["wait", 1.5],
@@ -4748,6 +4816,14 @@ func _autotest_trigger() -> bool:
 				palette = int(a[1])
 			"contrast":
 				set_body_contrast(int(a[1]))
+			"xp_say":
+				var xw: Dictionary = arsenal.by_id(String(a[1]))
+				print("XP %s xp=%d need=%d level=%d kills=%d" % [String(a[1]), arsenal.xp_of(xw), arsenal.qual_kills(xw), arsenal.level_of(xw), kills])
+			"xp_zero":
+				arsenal.mastery[String(a[1])] = 0
+			"donate_say":
+				var hy: Dictionary = arsenal.by_id("hydra")
+				print("DONATE %s rp=%d t=%.1f dmg=%.2f rof=%.2f radius=%.2f reload=%.2f disp=%.2f hydra=%d/%d state=%d" % [String(a[1]), rp, donor_t, stat("dmg"), stat("rof"), stat("radius"), stat("reload"), stat("disp"), int(hy["ammo"]), arsenal.cap_of(hy), state])
 			"mdl":
 				# one of a kind, alone on open ground: [name, slot]
 				var basic := {"walker": [0, 1.1], "runner": [1, 3.0], "brute": [2, 0.65], "volatile": [horde.VOLATILE, 1.1], "husk": [horde.HUSK, 2.0],

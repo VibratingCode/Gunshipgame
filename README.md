@@ -32,6 +32,8 @@ A thermal-camera horde defence game built in Godot 4.7. You start with two machi
 
 ### Recently added
 
+- **Donate:** 100,000 RP to the greater good for a full restock and 90 seconds at five times every stat.
+- **Rebuilt infected:** one joined body instead of separate limbs, and distinct shapes for every boss.
 - **Save and exit**, with RESUME RUN on the title screen.
 - **Path indicator:** weapons that work along a line (gun runs, bomb lanes, the railgun, the Boulder) draw that line on the ground before you fire.
 - **Lead diamond:** shows where a walking crowd will be when a slow round lands.
@@ -325,6 +327,8 @@ your rank) and your best wave.
 
 **Save and exit.** The pause menu has SAVE AND EXIT (gunship sorties, not Iron Torment). The title screen then shows RESUME RUN with the AO and the next wave. A run is saved as it stood when the current wave began, so resuming opens in the prep before that wave, and anything earned or lost inside an unfinished wave is not kept. Resuming uses the save up.
 
+**Donate.** The pause menu has DONATE: give 100,000 RP to the greater good and every system aboard is restocked, then for 90 seconds every stat is five times better (damage, blast, rate of fire, ammunition, requisition and the rest are multiplied by five; reload, dispersion, cooldowns and the like are cut to a fifth). Gunship sorties only, one at a time.
+
 **Path indicator.** Weapons that work along a line draw it on the ground before you fire: a bar where the effect starts, dashes along it and an arrowhead where it ends. It covers the Beehive lane, the NTW-20's punch-through, Mk-77 napalm, the F-16 two-ship's two bomb lanes, both railgun trenches, the Boulder's roll, the Tomahawk's final approach and the B-52's carpet (the A-10 has its own line). It dims while the weapon is reloading or empty.
 
 ## Standoff
@@ -522,6 +526,8 @@ for the minigun, 250 with the minigun for the M197, about 1,050 with the Vulcan 
 | 3 | 100% | **Qualified**: next rung unlocked, +8% blast radius |
 | 4 | 200% | +15% damage |
 | 5 | 400% | **Mastered**: +10% radius, +10% ammunition |
+
+Three systems that slow instead of kill level on what they stop: the **cryo projector** counts every infected it freezes, the **Thumper** every one it stuns and the **sticky foam** one for every four it glues down. One already at a crawl cannot be counted again. The cryo projector also qualifies at 2,500 instead of 6,000.
 
 (The radius and damage bonuses apply to anything that lands as a round, rocket, missile or bomb; beams and
 call-ins get the ammunition and cycle bonuses only.) The selected system's level, progress and signature are
@@ -1139,6 +1145,8 @@ place of `--stress`:
 | `--saverun` | Saves a run mid-wave, reloads, resumes it and checks it comes back in the prep before that wave |
 | `--paths` | Screenshots the path indicator of every weapon that lays its effect along a line |
 | `--contrast` | Screenshots the same crowd at body contrast -3, 0 and +3 |
+| `--donate` | The donation: refused without the RP, then bought; prints the stats before, during and after |
+| `--lineup` | Photographs every infected type alone, on the IR and the colour TV |
 | `--browse` | Opens the armory mid-wave and tries to restock, buy and swap: all three must be refused |
 | `--strains2` | Plated, splitters and howlers: prints that small hits bounce, that mites come out, and the crowd's pace before and after a howl |
 | `--newguns` | The cryo projector, incendiary 40 mm, sticky foam and siren pod, each on a crowd of its own, with the pace before and after |

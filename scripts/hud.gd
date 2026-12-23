@@ -1123,14 +1123,25 @@ func _pause_menu(sz: Vector2, c: Vector2) -> void:
 	var pitems := [["RESUME", "resume"], ["SETTINGS", "menu:settings"], ["SAVE AND EXIT", "save_exit"], ["QUIT TO TITLE", "title"]]
 	if not main.can_save_run():
 		pitems.remove_at(2)
+	if main.mode == "gunship":
+		pitems.insert(2, ["DONATE  //  %s RP" % commas(main.DONATE_COST), "donate"])
 	for item in pitems:
 		var br := Rect2(Vector2(c.x - 170, y), Vector2(340, 46))
 		var hot := open and br.has_point(mouse)
 		draw_rect(br, Color(1, 1, 1, 0.16 if hot else 0.06))
 		if hot:
 			draw_rect(Rect2(br.position, Vector2(4, br.size.y)), ACCENT)
-		ui_txt(Vector2(br.get_center().x, br.position.y + 31), String(item[0]), FG, 20, 1, true)
-		if open:
+		var is_don := String(item[1]) == "donate"
+		var don_ok: bool = not is_don or (main.can_donate() and main.rp >= main.DONATE_COST)
+		ui_txt(Vector2(br.get_center().x, br.position.y + (24 if is_don else 31)), String(item[0]), FG if don_ok else Color(FG, 0.35), 20, 1, true)
+		if is_don:
+			var why := "TO THE GREATER GOOD: FULL RESTOCK, ALL STATS x5 FOR 90 S"
+			if main.donor_t > 0.0:
+				why = "ALREADY RUNNING  //  %d S LEFT" % int(ceil(main.donor_t))
+			elif main.rp < main.DONATE_COST:
+				why = "YOU HAVE %s RP" % commas(main.rp)
+			ui_txt(Vector2(br.get_center().x, br.position.y + 40), why, Color(ACCENT if don_ok else FG, 0.8 if don_ok else 0.4), 10, 1)
+		if open and don_ok:
 			buttons.append([br, String(item[1])])
 		y += 56.0
 	y += 20.0
@@ -1406,6 +1417,9 @@ func _ordnance(sz: Vector2, c: Vector2) -> void:
 	_threats(cam, sz, c)
 	var ars = main.arsenal
 	var y := 296.0
+	if main.donor_t > 0.0:
+		txt(Vector2(sz.x * 0.5, y), "THE GREATER GOOD  //  ALL STATS x5  //  %d S" % int(ceil(main.donor_t)), ACCENT, 17, 1, font_b)
+		y += 24.0
 	var ev: String = main.event_text()
 	if ev != "":
 		var ek := String(main.event_def.get("kind", "good"))

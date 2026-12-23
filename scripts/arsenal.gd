@@ -605,7 +605,7 @@ func _ready() -> void:
 		_w({"id": "cryo", "name": "CRYO PROJECTOR", "short": "CRYO", "kind": "auto", "cat": 0,
 			"rate": 14.0, "mv": 320.0, "disp": 0.003, "r_kill": 1.4, "r_frag": 3.5, "dmg": 0.6, "fling": 0.5,
 			"max": 700, "reload": 8.0, "fx": 7, "tw": 0.3, "heat": 0.5, "streak": 0.09, "shape": 3.0, "off": Vector3(2.4, -1.4, 6.0),
-			"ff": 0.4, "shot": "rocket", "shot_vol": -18.0, "shot_every": 3,
+			"ff": 0.4, "shot": "rocket", "shot_vol": -18.0, "shot_every": 3, "qual_fix": 2500,
 			"desc": "Slugs of liquid nitrogen. It kills little, but whatever it splashes all but stops where it stands."}),
 		_w({"id": "thumper", "name": "THUMPER CONCUSSION CANNON", "short": "THUMP", "kind": "auto", "cat": 0,
 			"rate": 2.0, "mv": 340.0, "disp": 0.001, "r_kill": 5.0, "r_frag": 9.0, "dmg": 4.0, "fling": 16.0, "stun": 0.3,
@@ -840,7 +840,7 @@ func _apply_ladders() -> void:
 			w["rung"] = i
 			w["tier"] = i + 1
 			var up := float(ladder[i + 1][1]) if i + 1 < ladder.size() else float(ladder[i][1]) * 1.3
-			w["qual"] = clampi(int(round(up * 0.25 * float(QUAL_CAT[c]) / 50.0)) * 50, 100, 6000)
+			w["qual"] = int(w.get("qual_fix", clampi(int(round(up * 0.25 * float(QUAL_CAT[c]) / 50.0)) * 50, 100, 6000)))
 	# data that goes with the signature mechanics
 	by_id("gsh630")["spin_time"] = 0.06
 	by_id("sdb")["ff"] = 1.5
@@ -1886,6 +1886,9 @@ func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuz
 		"foam":
 			var fr: float = w["foam_r"]
 			var stuck: int = main.horde.pin(ip, fr, 0.2, 0.15)
+			# it barely kills, so what it glues down counts toward its mastery (a quarter each: one
+			# bomb catches hundreds)
+			credit(w, stuck / 4, support)
 			main.fx.dome(ip, fr * 0.3, fr, 0.9, 0.5, 3)
 			for j in 16:
 				var fo := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * fr
@@ -1942,7 +1945,7 @@ func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuz
 			main.flash = maxf(main.flash, 0.18)
 		"thumper":
 			# concussed where they stand: nothing is moved
-			main.horde.pin(ip, 22.0, float(w["stun"]), 0.3)
+			credit(w, main.horde.pin(ip, 22.0, float(w["stun"]), 0.3), support)
 		"tos_rkt":
 			_add_fire(ip, ip, 14.0, 3.0, 6.0, "tos")
 		"moab":
@@ -2016,7 +2019,11 @@ func _impact(ip: Vector3, w: Dictionary, support: bool, dir := Vector3.ZERO, fuz
 		_add_fire(ip, ip, float(f[0]), float(f[1]), float(f[2]), src)
 		main.fx.particle(true, ip + Vector3.UP, Vector3.UP * 2.0, 0.5, 1.5, 4.0, 1.5, 1, -0.02, 0.4)
 	if mod.has("pin"):
-		main.horde.pin(ip, float(mod.get("pin_r", 5.0)), float(mod["pin"]), float(mod.get("pin_floor", 0.4)))
+		var pinned: int = main.horde.pin(ip, float(mod.get("pin_r", 5.0)), float(mod["pin"]), float(mod.get("pin_floor", 0.4)))
+		if mod.has("frost"):
+			# the cryo projector kills almost nothing: every infected it freezes counts toward its
+			# mastery instead (one already at a crawl cannot be frozen again, so it cannot be farmed)
+			credit(w, pinned, support)
 		if mod.has("frost") and randf() < 0.5:
 			# a puff of cold: dark on the thermal
 			main.fx.particle(false, ip + Vector3.UP * 0.8, Vector3(randf_range(-1, 1), 1.5, randf_range(-1, 1)), 1.6, 2.0, 6.0, 0.08, 0)
